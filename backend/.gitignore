@@ -1,0 +1,16 @@
+# 비밀 설정
+.env
+
+# 업로드 영상·클립 (용량 큼)
+storage/*
+!storage/.gitkeep
+
+# 파이썬
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# IDE
+.vscode/
+.idea/

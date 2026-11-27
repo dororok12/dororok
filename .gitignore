@@ -1,0 +1,55 @@
+# ===== 비밀 설정 (절대 커밋 금지) =====
+.env
+.env.*
+!.env.example
+
+# ===== 영상·클립·업로드 (용량 큼) =====
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.wmv
+*.flv
+*.webm
+*.h264
+uploads/
+clips/
+backend/storage/*
+!backend/storage/.gitkeep
+
+# ===== Python =====
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+
+# ===== AI 모델 가중치·데이터셋 =====
+*.pt
+*.pth
+*.onnx
+*.weights
+datasets/
+runs/
+
+# ===== Android =====
+.gradle/
+build/
+local.properties
+*.apk
+*.aab
+*.keystore
+*.jks
+captures/
+.externalNativeBuild/
+.cxx/
+android/app/release/
+
+# ===== IDE / OS =====
+.vscode/
+.idea/
+*.iml
+.DS_Store
+Thumbs.db

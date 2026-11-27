@@ -1,0 +1,18 @@
+# 로컬 개발용 MariaDB만 띄운다. (배포 환경은 AWS RDS 사용)
+services:
+  db:
+    image: mariadb:11
+    container_name: dororok-db
+    environment:
+      MARIADB_ROOT_PASSWORD: root
+      MARIADB_DATABASE: dororok
+      MARIADB_USER: dororok
+      MARIADB_PASSWORD: dororok
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    ports:
+      - "3306:3306"
+    volumes:
+      - db-data:/var/lib/mysql
+
+volumes:
+  db-data:
