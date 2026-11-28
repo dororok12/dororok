@@ -12,7 +12,7 @@
 > | 1·2 | **`status`에 `queued` 추가**, `processing`은 이제 "AI 분석 + 클립 생성 중" | `queued`/`processing`이면 계속 조회, `done`/`failed`면 멈춤 |
 > | 1·2 | `error`가 사람이 읽는 문장 대신 **사유 코드** (예: `invalid_upload`) | 실패 화면에 코드 표시 또는 문구 매핑 |
 > | 1·2 | 새 필드 `analyzer`, `analysis_ms`, `analyzed_at` | 선택 사항 |
-> | 4 | **사건 필드가 유빈 님 JSON 형식으로 바뀜** (`type`, `status`, `start_sec`, `end_sec`, `track_id`, `reason` …). 화면용 한국어 `type_label`, `status_label`, `reason_label` 추가 | 새 필드로 옮기기 권장 |
+> | 4 | **사건 필드가 AI 워커 JSON 형식으로 바뀜** (`type`, `status`, `start_sec`, `end_sec`, `track_id`, `reason` …). 화면용 한국어 `type_label`, `status_label`, `reason_label` 추가 | 새 필드로 옮기기 권장 |
 > | 4 | 예전 필드 `violation_type`, `event_sec`, `vehicle_id`, `rationale`는 **호환용으로 그대로 남김** | 당장은 안 고쳐도 동작함 |
 > | 4 | `GET /events/{id}`(상세)에 원본 JSON 전체 `raw`, 한국어 설명 `review_notes` 추가 | 상세 화면에 쓰고 싶으면 사용 |
 > | 5 | 변경 없음 | - |
@@ -32,9 +32,9 @@
 `{id}` 자리에는 서버 UUID 또는 업로드할 때 넣은 팀 공통 영상 ID(`sample01` 등) 둘 다 쓸 수 있습니다.
 
 지금 서버가 어떤 분석기로 도는지는 `GET /health`의 `analyzer`로 확인합니다.
-- `mock`: 진짜 분석 없이 **가짜 사건 1건**(유빈 님 sample01을 본뜬 것)이 몇 초 만에 생깁니다. 앱 화면 개발용.
+- `mock`: 진짜 분석 없이 **가짜 사건 1건**(sample01을 본뜬 것)이 몇 초 만에 생깁니다. 앱 화면 개발용.
   사건 시각은 16.57초(영상이 그보다 짧으면 영상 가운데)이고, `review_notes`는 `null`, 상세의 `raw`에 `"mock": true`가 붙습니다.
-- `real`: 유빈 님 AI 워커가 실제로 분석합니다. CPU에서는 5분 영상에 수십 분 걸릴 수 있고, 사건이 0건일 수도 있습니다.
+- `real`: AI 워커가 실제로 분석합니다. CPU에서는 5분 영상에 수십 분 걸릴 수 있고, 사건이 0건일 수도 있습니다.
 
 ## 1. 영상 업로드
 
@@ -190,9 +190,9 @@ val req = Request.Builder().url("$base/api/v1/uploads/$uploadId/chunks/$index").
 
 ## 3. 사건 직접 등록 (테스트용, 앱에서는 안 씀)
 
-업로드하면 분석 결과가 자동으로 저장되므로 보통은 필요 없습니다. 유빈 님 JSON을 손으로 넣어 볼 때 씁니다.
+업로드하면 분석 결과가 자동으로 저장되므로 보통은 필요 없습니다. AI 워커 JSON을 손으로 넣어 볼 때 씁니다.
 
-`POST /api/v1/videos/{id}/events` (JSON). `events`의 각 항목은 **유빈 님 사건 JSON(linked_events.jsonl 한 줄) 그대로**입니다.
+`POST /api/v1/videos/{id}/events` (JSON). `events`의 각 항목은 **AI 워커 사건 JSON(linked_events.jsonl 한 줄) 그대로**입니다.
 
 ```json
 {
@@ -283,15 +283,15 @@ val req = Request.Builder().url("$base/api/v1/uploads/$uploadId/chunks/$index").
 | `reason` / `reason_label` 🆕 | 판정 근거 코드와 한국어 문구. 상세 화면의 "판정 근거"에 `reason_label` 사용 |
 | `start_sec` / `end_sec` 🆕 | **원본 발생 시각**(차량이 정지선을 지난 구간, 초). 화면에는 `start_sec`을 쓰면 됨 (16.57초 → 00:16) |
 | `track_id` 🆕 | 차량 추적 ID (예전 `vehicle_id`) |
-| `frame_range` 🆕 | 원본 프레임 번호 구간 (승아 님 정답표 대조용) |
-| `review_notes` 🆕 | 유빈 님이 손으로 붙인 한국어 설명. **보통 `null`** — 워커(real)·mock 결과에는 없고, 3번으로 설명이 든 JSON을 직접 넣었을 때만 있습니다. `null`이면 화면에서 숨기세요 |
+| `frame_range` 🆕 | 원본 프레임 번호 구간 (정답표 대조용) |
+| `review_notes` 🆕 | 사람이 손으로 붙인 한국어 설명. **보통 `null`** — 워커(real)·mock 결과에는 없고, 3번으로 설명이 든 JSON을 직접 넣었을 때만 있습니다. `null`이면 화면에서 숨기세요 |
 | `clip_start_sec` / `clip_end_sec` | **클립이 원본의 어디부터 어디까지인지** (`start_sec-30초` ~ `end_sec+30초`, 영상 시작·끝에서 잘림) |
 | `event_offset_in_clip_sec` | 클립 안에서 사건이 나오는 위치 (= `start_sec - clip_start_sec`). 탐색바 표시용 |
 | `clip_url` | `clip_status`가 `done`일 때만 있음. `failed`면 `clip_error`에 사유 |
-| `processing_ms` | 클립 하나 만드는 데 걸린 시간 (승아 님 처리시간 비교용) |
+| `processing_ms` | 클립 하나 만드는 데 걸린 시간 (처리시간 비교용) |
 | `violation_type`, `event_sec`, `vehicle_id`, `rationale` | **[호환용]** 0.2.0 앱 코드가 깨지지 않게 남긴 값. 각각 `type` 소문자, `start_sec`, `track_id`, `reason_label`과 같음. 나중에 없앨 예정 |
 
-상세(`GET /events/{event_id}`)에만 `raw`(유빈 님 원본 JSON 전체: `crossing`, `v4_evidence`, `observed_signals` 등)가 더 붙습니다.
+상세(`GET /events/{event_id}`)에만 `raw`(AI 워커 원본 JSON 전체: `crossing`, `v4_evidence`, `observed_signals` 등)가 더 붙습니다.
 
 AI 분석에 걸린 전체 시간은 영상 응답(1·2번)의 `analysis_ms`에 있습니다.
 
