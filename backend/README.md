@@ -106,7 +106,16 @@ mock은 앱 연동 확인용이고, 실제 분석은 유빈 님 워커를 씁니
    WORKER_DIR=./worker
    AUTO_ANALYZE=true
    ```
-4. 서버를 다시 켜면 `/health`에 `"analyzer": "real"`이 보입니다.
+4. **real 분석을 돌릴 때는 `--reload` 없이 서버를 켜세요.**
+   ```
+   python -m uvicorn app.main:app
+   ```
+   `--reload`는 .py 파일이 바뀔 때마다 서버를 다시 켜는데, 그러면 진행 중인 분석(수십 분)이 끊기고 처음부터 다시 돌게 됩니다.
+   다시 켜질 때 서버는 이렇게 이어서 처리합니다: 분석이 이미 끝난 영상은 **클립만** 이어서 만들고, 분석 도중이던 영상은 분석부터 다시 합니다.
+   서버가 꺼질 때 돌던 워커 프로세스(`python -m dororok.upload_worker`)는 혼자 끝까지 돌 수 있으니, 필요하면 작업 관리자에서 끝내세요.
+5. 분석은 끝났는데 클립만 다시 만들고 싶으면: `POST /api/v1/videos/{id}/clips` (/docs에서 눌러도 됨). AI 분석은 다시 하지 않습니다.
+6. 서버 콘솔에 `[analysis]`, `[clips]`로 시작하는 진행 로그가 찍힙니다. 문제가 생기면 이 줄들을 확인하세요.
+7. 서버를 다시 켜면 `/health`에 `"analyzer": "real"`이 보입니다.
 
 주의
 - 워커는 **MP4만** 분석합니다. avi/mov/mkv는 업로드는 되지만 분석에서 `failed`(`unsupported_format`)가 됩니다.

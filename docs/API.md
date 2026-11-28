@@ -3,7 +3,7 @@
 서버를 띄운 뒤 **http://<서버주소>:8000/docs** 에서 모든 API를 직접 눌러볼 수 있습니다.
 모든 주소 앞에 `/api/v1`이 붙습니다.
 
-> ## ⚠️ 0.2.0 → 0.3.0 앱(서영 님) 영향 요약
+> ## ⚠️ 0.2.0 → 0.4.0 앱(서영 님) 영향 요약
 >
 > | 번호 | 바뀐 점 | 앱에서 할 일 |
 > |---|---|---|
@@ -17,7 +17,9 @@
 > | 4 | `GET /events/{id}`(상세)에 원본 JSON 전체 `raw`, 한국어 설명 `review_notes` 추가 | 상세 화면에 쓰고 싶으면 사용 |
 > | 5 | 변경 없음 | - |
 > | 🆕 0.4.0 | **조각(청크) 업로드 API 추가** (`/uploads`, 아래 "1-B"). 큰 영상은 이쪽 권장. 기존 1번은 그대로 | 선택. 끊김에 강하게 하려면 1-B로 |
-> | 1 | 최대 크기 2GB → **4GB** | - |
+> | 1 | 최대 크기 2GB → **서버 설정값(기본 4GB)** | 413/400 오류 처리 |
+> | 🆕 | `POST /videos/{id}/clips` 클립만 다시 만들기 (AI 재분석 없음) | 선택 (관리·테스트용) |
+> | 4 | mock 사건에는 `review_notes`가 없음(`null`)과 `raw.mock=true` | `review_notes`가 `null`일 때 화면 처리 |
 
 ## 흐름
 
@@ -31,6 +33,7 @@
 
 지금 서버가 어떤 분석기로 도는지는 `GET /health`의 `analyzer`로 확인합니다.
 - `mock`: 진짜 분석 없이 **가짜 사건 1건**(유빈 님 sample01을 본뜬 것)이 몇 초 만에 생깁니다. 앱 화면 개발용.
+  사건 시각은 16.57초(영상이 그보다 짧으면 영상 가운데)이고, `review_notes`는 `null`, 상세의 `raw`에 `"mock": true`가 붙습니다.
 - `real`: 유빈 님 AI 워커가 실제로 분석합니다. CPU에서는 5분 영상에 수십 분 걸릴 수 있고, 사건이 0건일 수도 있습니다.
 
 ## 1. 영상 업로드
@@ -39,7 +42,7 @@
 
 | 필드 | 필수 | 설명 |
 |---|---|---|
-| `file` | O | mp4 / avi / mov / mkv. **AI 분석(real)은 mp4만** |
+| `file` | O | mp4 / avi / mov / mkv. **AI 분석(real)은 mp4만**. 최대 크기는 서버 설정 `MAX_UPLOAD_MB`(기본 4096MB, EC2는 1024MB) |
 | `external_id` | | 팀 공통 영상 ID (예: `sample01`) |
 
 응답 `201`
@@ -63,9 +66,15 @@
 ```
 오류 `400`: 지원하지 않는 형식, 읽을 수 없는 영상, 이미 있는 `external_id`, 크기 초과. 본문은 `{"detail": "사유"}`.
 
-## 1-B. 조각(청크) 업로드 🆕 (mp4만, 최대 4GB)
+> **모든 API 공통 오류 형식**
+> - `400`/`404`/`409`/`413`: `{"detail": "한국어 사유 문장"}` — `detail`이 **문자열**
+> - `422`(필수 값이 빠지거나 형식이 틀림, 예: `file` 없이 업로드): `{"detail": [{"loc": [...], "msg": "...", "type": "..."}]}` — `detail`이 **목록**
+>
+> **시간 필드**(`created_at`, `updated_at`, `analyzed_at`, `expires_at`)는 시간대 표시가 없는 ISO 문자열입니다. `analyzed_at`처럼 소수점 초가 붙을 수 있습니다(`2026-11-28T21:10:27.187580`). EC2+RDS에서는 모두 **UTC**입니다. 로컬 PC(도커 MariaDB)에서는 `created_at`/`updated_at`(DB 시계)과 `analyzed_at`/`expires_at`(서버 PC 시계)이 9시간 다를 수 있습니다.
 
-큰 영상을 **10MB씩** 잘라 올립니다. 중간에 끊겨도 빠진 조각만 다시 보내면 됩니다.
+## 1-B. 조각(청크) 업로드 🆕 (mp4만)
+
+큰 영상을 **10MB씩** 잘라 올립니다. 최대 크기는 1번과 같은 서버 설정을 따릅니다. 중간에 끊겨도 빠진 조각만 다시 보내면 됩니다.
 
 > **조각 크기는 앱에 숫자로 박아 두지 말고, ① 응답의 `chunk_size`(바이트) 값을 그대로 쓰세요.** 지금 기본값은 10MB(10,485,760바이트)지만 서버 설정(`CHUNK_SIZE_MB`)으로 바뀔 수 있고, 한 업로드 안에서는 시작할 때 받은 값이 끝까지 유지됩니다. 조각 수도 직접 계산하지 말고 `total_chunks`를 쓰면 됩니다.
 완료하면 1번과 똑같이 영상이 만들어지고 분석이 시작됩니다(`queued`). 그 뒤는 2번부터 같습니다.
@@ -109,7 +118,7 @@
   "created_at": "2026-11-28T18:00:00"
 }
 ```
-오류 `400`: mp4가 아님, 크기가 0이거나 4GB 초과, 이미 있는(또는 업로드 중인) `external_id`.
+오류 `400`: mp4가 아님, 크기가 0이거나 서버 최대 크기 초과, 이미 있는(또는 업로드 중인) `external_id`.
 
 ### ② 조각 올리기
 
@@ -137,10 +146,12 @@ val req = Request.Builder().url("$base/api/v1/uploads/$uploadId/chunks/$index").
 
 `POST /api/v1/uploads/{upload_id}/complete` (본문 없음)
 
-응답 `200`: **1번 업로드 응답과 같은 영상 정보**. `id`는 `upload_id`와 같고 `status`는 `queued`. 이제 2번(상태 조회)으로 넘어가면 됩니다.
+응답 `200`: **1번 업로드 응답과 같은 영상 정보**. `id`는 `upload_id`와 같고 `status`는 보통 `queued`. 이제 2번(상태 조회)으로 넘어가면 됩니다.
 - 빠진 조각이 있으면 `400` (`"빠진 조각이 있음: 12, 13"`) → ④로 확인 후 그 조각만 올리고 다시 완료
 - 합친 파일이 영상이 아니면 `400`이고 업로드는 `failed`가 됩니다 (처음부터 다시)
-- **완료 요청을 다시 보내도 안전합니다.** 이미 완료됐다면 같은 영상을 다시 돌려줍니다 (응답을 못 받았을 때 재시도 OK)
+- **완료 요청을 다시 보내도 안전합니다.** 이미 완료됐다면 같은 영상을 **그때의 상태로** 다시 돌려줍니다(`processing`, `done` 등). 응답을 못 받았을 때 재시도 OK
+- `409`: 다른 완료 요청을 처리하는 중이거나, 이미 `failed`가 된 업로드 (①부터 다시)
+- `400`: 그 사이 같은 `external_id`의 영상이 먼저 등록된 경우
 
 ### ④ 상태 조회 (이어 올리기)
 
@@ -156,7 +167,7 @@ val req = Request.Builder().url("$base/api/v1/uploads/$uploadId/chunks/$index").
 
 ## 2. 영상 상태 조회
 
-`GET /api/v1/videos/{id}` → 위와 같은 형식.
+`GET /api/v1/videos/{id}` → **1번 업로드 응답과 같은 형식** (영상 정보).
 
 | status | 의미 | 앱 동작 |
 |---|---|---|
@@ -166,11 +177,16 @@ val req = Request.Builder().url("$base/api/v1/uploads/$uploadId/chunks/$index").
 | `done` | 분석과 모든 클립 완료. **사건 0건이어도 done** | 사건 목록 조회 |
 | `failed` | 실패. `error`에 사유 코드 | 실패 표시 |
 
-`error` 코드: `invalid_upload`(영상 거절), `unsupported_format`(mp4 아님), `analysis_failed`, `analysis_timeout`, `worker_not_configured`/`worker_not_installed`(서버 설정 문제).
+`error` 코드: `invalid_upload`·`invalid_upload_id`(영상 거절), `unsupported_format`(mp4 아님), `analysis_failed`, `analysis_timeout`, `internal_error`(서버 내부 오류, 서버 로그 확인), `worker_not_configured`/`worker_not_installed`/`storage_configuration_invalid`/`analyzer_not_configured`(서버 설정 문제).
 
 분석 다시 돌리기: `POST /api/v1/videos/{id}/analyze` → `202`. 이미 `queued`/`processing`이면 `409`. 이미 저장된 사건은 두 번 저장되지 않습니다.
 
-클립만 다시 만들기(AI 재분석 없음): `POST /api/v1/videos/{id}/clips` → `202`. 아직 안 만든 클립과 실패한 클립만 다시 만듭니다. 분석은 끝났는데 클립 단계에서 멈추거나 실패했을 때 씁니다. 작업 중이면 `409`.
+클립만 다시 만들기(AI 재분석 없음): `POST /api/v1/videos/{id}/clips` → `202`. 아직 안 만든 클립과 실패한 클립만 다시 만듭니다. 분석은 끝났는데 클립 단계에서 멈추거나 실패했을 때 씁니다. 작업 중이면 `409`, 사건이 없으면 `400`.
+
+### 영상 목록 / 삭제
+
+- `GET /api/v1/videos` → 영상 정보(1번 형식)의 **목록**, 최근 업로드 순.
+- `DELETE /api/v1/videos/{id}` → `204`. 원본·클립·분석 결과·사건이 모두 지워집니다. `queued`/`processing` 중이면 `409`.
 
 ## 3. 사건 직접 등록 (테스트용, 앱에서는 안 씀)
 
@@ -203,6 +219,7 @@ val req = Request.Builder().url("$base/api/v1/uploads/$uploadId/chunks/$index").
 ```
 - 꼭 있어야 하는 값: `kind`, `type`, `status`, `start_sec`, `end_sec`. 나머지는 검사 없이 원본 그대로 보관합니다.
 - `video_id`가 있으면 주소의 영상(UUID 또는 external_id)과 같아야 합니다. 다르면 `400`.
+- 그 밖의 오류: `events`가 비면 `400`, `start_sec`이 영상 길이보다 크면 `400`, 영상이 `queued`/`processing` 중이면 `409`, 필수 값이 빠지면 `422`.
 - 같은 영상에서 `scene_id + track_id + kind + crossing.frame_range`가 같은 사건은 건너뜁니다.
 - `source`: `model`(모델 결과 파일) / `manual`(직접 만든 값, 기본)
 
@@ -267,7 +284,7 @@ val req = Request.Builder().url("$base/api/v1/uploads/$uploadId/chunks/$index").
 | `start_sec` / `end_sec` 🆕 | **원본 발생 시각**(차량이 정지선을 지난 구간, 초). 화면에는 `start_sec`을 쓰면 됨 (16.57초 → 00:16) |
 | `track_id` 🆕 | 차량 추적 ID (예전 `vehicle_id`) |
 | `frame_range` 🆕 | 원본 프레임 번호 구간 (승아 님 정답표 대조용) |
-| `review_notes` 🆕 | 유빈 님이 붙인 한국어 설명. 없으면 `null` (mock·직접 분석 결과에는 없을 수 있음) |
+| `review_notes` 🆕 | 유빈 님이 손으로 붙인 한국어 설명. **보통 `null`** — 워커(real)·mock 결과에는 없고, 3번으로 설명이 든 JSON을 직접 넣었을 때만 있습니다. `null`이면 화면에서 숨기세요 |
 | `clip_start_sec` / `clip_end_sec` | **클립이 원본의 어디부터 어디까지인지** (`start_sec-30초` ~ `end_sec+30초`, 영상 시작·끝에서 잘림) |
 | `event_offset_in_clip_sec` | 클립 안에서 사건이 나오는 위치 (= `start_sec - clip_start_sec`). 탐색바 표시용 |
 | `clip_url` | `clip_status`가 `done`일 때만 있음. `failed`면 `clip_error`에 사유 |

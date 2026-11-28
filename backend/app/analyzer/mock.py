@@ -2,6 +2,8 @@
 
 유빈 님 sample01 사건 JSON(fixtures/sample01_linked_event.json)을 복사해 video_id만 바꾸고,
 영상이 샘플(약 16.6초 지점)보다 짧으면 사건 시각을 영상 가운데로 옮긴다.
+샘플의 한국어 설명(review_notes, "모닝" 등)은 다른 영상에는 맞지 않으므로 빼고(null),
+대신 "mock": true 를 붙여 가짜 사건임을 표시한다. (실제 워커 결과에도 review_notes는 없다)
 """
 import copy
 import json
@@ -29,6 +31,8 @@ def make_mock_event(video: Video) -> dict:
             cr["time_range_sec"] = [ev["start_sec"], ev["end_sec"]]
         if cr.get("frame_range"):
             cr["frame_range"] = [max(0, round(ev["start_sec"] * fps)), max(0, round(ev["end_sec"] * fps))]
+    ev.pop("review_notes", None)
+    ev["mock"] = True
     return ev
 
 
