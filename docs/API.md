@@ -1,16 +1,37 @@
-# 백엔드 API 안내 (앱 연동용)
+# 백엔드 API 안내 (앱 연동용) · 0.4.0
 
 서버를 띄운 뒤 **http://<서버주소>:8000/docs** 에서 모든 API를 직접 눌러볼 수 있습니다.
 모든 주소 앞에 `/api/v1`이 붙습니다.
 
+> ## ⚠️ 0.2.0 → 0.3.0 앱(서영 님) 영향 요약
+>
+> | 번호 | 바뀐 점 | 앱에서 할 일 |
+> |---|---|---|
+> | 흐름 | **업로드하면 서버가 알아서 AI 분석을 시작합니다.** 사건 등록(3번)은 앱이 부를 필요 없음 | 업로드 → 상태 조회 → 사건 목록만 |
+> | 1·2 | **영상 `id`가 32자 → 36자 UUID(하이픈 포함)** 예: `3f2a9c0e-5b7d-4e1f-8a6b-2c3d4e5f6a7b` | id를 문자열 그대로 저장·사용하면 문제 없음. 길이 검사를 했다면 고치기 |
+> | 1·2 | **`status`에 `queued` 추가**, `processing`은 이제 "AI 분석 + 클립 생성 중" | `queued`/`processing`이면 계속 조회, `done`/`failed`면 멈춤 |
+> | 1·2 | `error`가 사람이 읽는 문장 대신 **사유 코드** (예: `invalid_upload`) | 실패 화면에 코드 표시 또는 문구 매핑 |
+> | 1·2 | 새 필드 `analyzer`, `analysis_ms`, `analyzed_at` | 선택 사항 |
+> | 4 | **사건 필드가 유빈 님 JSON 형식으로 바뀜** (`type`, `status`, `start_sec`, `end_sec`, `track_id`, `reason` …). 화면용 한국어 `type_label`, `status_label`, `reason_label` 추가 | 새 필드로 옮기기 권장 |
+> | 4 | 예전 필드 `violation_type`, `event_sec`, `vehicle_id`, `rationale`는 **호환용으로 그대로 남김** | 당장은 안 고쳐도 동작함 |
+> | 4 | `GET /events/{id}`(상세)에 원본 JSON 전체 `raw`, 한국어 설명 `review_notes` 추가 | 상세 화면에 쓰고 싶으면 사용 |
+> | 5 | 변경 없음 | - |
+> | 🆕 0.4.0 | **조각(청크) 업로드 API 추가** (`/uploads`, 아래 "1-B"). 큰 영상은 이쪽 권장. 기존 1번은 그대로 | 선택. 끊김에 강하게 하려면 1-B로 |
+> | 1 | 최대 크기 2GB → **4GB** | - |
+
 ## 흐름
 
-1. `POST /videos` 영상 업로드 → `id` 받기
-2. 사건 등록 (지금은 승아 님 예시 시각, 이후 유빈 님 모델 결과): `POST /videos/{id}/events`
-3. `GET /videos/{id}` 를 2~3초마다 조회 → `status`가 `done`이 될 때까지
-4. `GET /videos/{id}/events` 사건 목록 → 각 사건의 `clip_url`을 플레이어에 넣어 재생
+1. 영상 업로드 → `id` 받기. 응답의 `status`는 `queued`(분석 대기)
+   - 작은 파일: `POST /videos` 한 번에 (1번)
+   - 큰 파일·모바일 데이터: 조각 업로드 (1-B번). 끊겨도 이어 올릴 수 있음
+2. `GET /videos/{id}` 를 2~3초마다 조회 → `status`가 `done` 또는 `failed`가 될 때까지
+3. `GET /videos/{id}/events` 사건 목록 → 각 사건의 `clip_url`을 플레이어에 넣어 재생
 
-`{id}` 자리에는 서버 id(32자) 또는 업로드할 때 넣은 팀 공통 영상 ID(`drive_001(임의로)` 등) 둘 다 쓸 수 있습니다.
+`{id}` 자리에는 서버 UUID 또는 업로드할 때 넣은 팀 공통 영상 ID(`sample01` 등) 둘 다 쓸 수 있습니다.
+
+지금 서버가 어떤 분석기로 도는지는 `GET /health`의 `analyzer`로 확인합니다.
+- `mock`: 진짜 분석 없이 **가짜 사건 1건**(유빈 님 sample01을 본뜬 것)이 몇 초 만에 생깁니다. 앱 화면 개발용.
+- `real`: 유빈 님 AI 워커가 실제로 분석합니다. CPU에서는 5분 영상에 수십 분 걸릴 수 있고, 사건이 0건일 수도 있습니다.
 
 ## 1. 영상 업로드
 
@@ -18,89 +39,244 @@
 
 | 필드 | 필수 | 설명 |
 |---|---|---|
-| `file` | O | mp4 / avi / mov / mkv |
-| `external_id` | | 팀 공통 영상 ID (예: `drive_001`) |
+| `file` | O | mp4 / avi / mov / mkv. **AI 분석(real)은 mp4만** |
+| `external_id` | | 팀 공통 영상 ID (예: `sample01`) |
 
 응답 `201`
 ```json
 {
-  "id": "613f1c2120084d24921095d9a8c3b344",
-  "external_id": "drive_001",
-  "original_filename": "test5min.mp4",
+  "id": "3f2a9c0e-5b7d-4e1f-8a6b-2c3d4e5f6a7b",
+  "external_id": "sample01",
+  "original_filename": "sample01.mp4",
   "size_bytes": 10221223,
-  "duration_sec": 300.0,
-  "status": "uploaded",
+  "duration_sec": 40.0,
+  "status": "queued",
   "error": null,
+  "analyzer": null,
+  "analysis_ms": null,
+  "analyzed_at": null,
   "event_count": 0,
   "clips_done": 0,
-  "created_at": "2026-11-27T01:10:14",
-  "updated_at": "2026-11-27T01:10:14"
+  "created_at": "2026-11-28T17:40:14",
+  "updated_at": "2026-11-28T17:40:14"
 }
 ```
 오류 `400`: 지원하지 않는 형식, 읽을 수 없는 영상, 이미 있는 `external_id`, 크기 초과. 본문은 `{"detail": "사유"}`.
+
+## 1-B. 조각(청크) 업로드 🆕 (mp4만, 최대 4GB)
+
+큰 영상을 **10MB씩** 잘라 올립니다. 중간에 끊겨도 빠진 조각만 다시 보내면 됩니다.
+
+> **조각 크기는 앱에 숫자로 박아 두지 말고, ① 응답의 `chunk_size`(바이트) 값을 그대로 쓰세요.** 지금 기본값은 10MB(10,485,760바이트)지만 서버 설정(`CHUNK_SIZE_MB`)으로 바뀔 수 있고, 한 업로드 안에서는 시작할 때 받은 값이 끝까지 유지됩니다. 조각 수도 직접 계산하지 말고 `total_chunks`를 쓰면 됩니다.
+완료하면 1번과 똑같이 영상이 만들어지고 분석이 시작됩니다(`queued`). 그 뒤는 2번부터 같습니다.
+
+### 순서
+
+```
+① POST /uploads                       → upload_id, chunk_size, total_chunks
+② PUT  /uploads/{upload_id}/chunks/0  ┐
+   PUT  /uploads/{upload_id}/chunks/1  │ 조각마다 한 번씩 (순서 상관없음, 한 번에 1~3개씩 보내기 권장)
+   ...                                 │
+   PUT  /uploads/{upload_id}/chunks/N-1┘
+③ POST /uploads/{upload_id}/complete  → 영상 정보 (1번 응답과 같음, status=queued)
+④ GET  /uploads/{upload_id}           → 받은 조각 수, 빠진 조각(missing) — 이어 올릴 때
+```
+
+### ① 시작
+
+`POST /api/v1/uploads` (JSON)
+```json
+{ "filename": "20261127_0930.mp4", "total_size": 312456789, "external_id": "drive_001" }
+```
+- `total_size`: 파일 전체 바이트 수. `external_id`는 없어도 됨
+
+응답 `201`
+```json
+{
+  "upload_id": "3f2a9c0e-5b7d-4e1f-8a6b-2c3d4e5f6a7b",
+  "status": "uploading",
+  "error": null,
+  "filename": "20261127_0930.mp4",
+  "external_id": "drive_001",
+  "total_size": 312456789,
+  "chunk_size": 10485760,
+  "total_chunks": 30,
+  "received_count": 0,
+  "received_bytes": 0,
+  "missing": [0, 1, 2, "...", 29],
+  "video_id": null,
+  "expires_at": "2026-11-29T18:00:00",
+  "created_at": "2026-11-28T18:00:00"
+}
+```
+오류 `400`: mp4가 아님, 크기가 0이거나 4GB 초과, 이미 있는(또는 업로드 중인) `external_id`.
+
+### ② 조각 올리기
+
+`PUT /api/v1/uploads/{upload_id}/chunks/{index}`
+- 헤더 `Content-Type: application/octet-stream`, 본문은 **조각 바이트 그대로** (multipart 아님)
+- `index`는 0부터. index번 조각 = 파일의 `index × chunk_size` 바이트부터 `chunk_size` 바이트 (`chunk_size`는 ① 응답 값)
+- 마지막 조각만 더 짧음 (= `total_size - chunk_size × (total_chunks-1)`). 나머지는 **정확히 `chunk_size`** 여야 함
+- **같은 index를 다시 보내도 됩니다** (덮어씀). 실패·타임아웃이면 그 조각만 다시 보내세요
+
+응답 `200`
+```json
+{ "index": 0, "size": 10485760, "received_count": 1, "total_chunks": 30 }
+```
+오류: `400` 크기가 틀림 / index 범위 밖 / 0번 조각이 mp4가 아님, `413` 조각이 chunk_size보다 큼, `404` 업로드 없음(만료), `409` 이미 완료된 업로드.
+
+Android(OkHttp) 예시
+```kotlin
+val chunkSize = start.chunkSize             // ① 응답의 chunk_size (10MB를 직접 쓰지 말 것)
+val bytes = ByteArray(chunkSize)            // RandomAccessFile 등으로 index*chunkSize 위치부터 읽기
+val body = bytes.copyOf(readLen).toRequestBody("application/octet-stream".toMediaType())
+val req = Request.Builder().url("$base/api/v1/uploads/$uploadId/chunks/$index").put(body).build()
+```
+
+### ③ 완료
+
+`POST /api/v1/uploads/{upload_id}/complete` (본문 없음)
+
+응답 `200`: **1번 업로드 응답과 같은 영상 정보**. `id`는 `upload_id`와 같고 `status`는 `queued`. 이제 2번(상태 조회)으로 넘어가면 됩니다.
+- 빠진 조각이 있으면 `400` (`"빠진 조각이 있음: 12, 13"`) → ④로 확인 후 그 조각만 올리고 다시 완료
+- 합친 파일이 영상이 아니면 `400`이고 업로드는 `failed`가 됩니다 (처음부터 다시)
+- **완료 요청을 다시 보내도 안전합니다.** 이미 완료됐다면 같은 영상을 다시 돌려줍니다 (응답을 못 받았을 때 재시도 OK)
+
+### ④ 상태 조회 (이어 올리기)
+
+`GET /api/v1/uploads/{upload_id}` → ①과 같은 형식. `missing`에 있는 조각만 다시 올리면 됩니다.
+`status`: `uploading`(조각 받는 중) / `completing`(합치는 중) / `completed`(완료, `video_id` 있음) / `failed`(`error`에 사유)
+
+### 재시도·만료 규칙
+
+- 조각 하나가 실패하면 **같은 index로 다시 PUT** (2~3번, 간격을 1초 → 2초 → 4초로 늘려 가며)
+- 앱이 꺼졌다 켜졌으면 저장해 둔 `upload_id`로 ④ 조회 → `missing`만 올림 → ③
+- **마지막 조각을 받은 뒤 24시간** 안에 완료하지 않으면 서버가 지웁니다 (`expires_at`). 그 뒤에는 `404`이니 ①부터 다시
+- 취소: `DELETE /api/v1/uploads/{upload_id}` → `204`
 
 ## 2. 영상 상태 조회
 
 `GET /api/v1/videos/{id}` → 위와 같은 형식.
 
-| status | 의미 |
-|---|---|
-| `uploaded` | 저장 완료, 사건 대기 |
-| `processing` | 클립 만드는 중 (`clips_done` / `event_count`로 진행률 표시 가능) |
-| `done` | 모든 사건 클립 완료 |
+| status | 의미 | 앱 동작 |
+|---|---|---|
+| `uploaded` | 저장만 됨, 분석 요청 전 (서버 설정 `AUTO_ANALYZE=false`일 때만) | - |
+| `queued` 🆕 | 분석 대기 중 (앞 영상 분석이 끝나길 기다림) | 계속 조회 |
+| `processing` | AI 분석 + 클립 생성 중 | 계속 조회. 클립 단계에선 `clips_done`/`event_count`로 진행률 |
+| `done` | 분석과 모든 클립 완료. **사건 0건이어도 done** | 사건 목록 조회 |
+| `failed` | 실패. `error`에 사유 코드 | 실패 표시 |
 
-## 3. 사건 등록 (분석 결과 넣기)
+`error` 코드: `invalid_upload`(영상 거절), `unsupported_format`(mp4 아님), `analysis_failed`, `analysis_timeout`, `worker_not_configured`/`worker_not_installed`(서버 설정 문제).
 
-`POST /api/v1/videos/{id}/events` (JSON). 앱이 아니라 분석 쪽(유빈 님 결과)이나 테스트용으로 씁니다.
+분석 다시 돌리기: `POST /api/v1/videos/{id}/analyze` → `202`. 이미 `queued`/`processing`이면 `409`. 이미 저장된 사건은 두 번 저장되지 않습니다.
+
+## 3. 사건 직접 등록 (테스트용, 앱에서는 안 씀)
+
+업로드하면 분석 결과가 자동으로 저장되므로 보통은 필요 없습니다. 유빈 님 JSON을 손으로 넣어 볼 때 씁니다.
+
+`POST /api/v1/videos/{id}/events` (JSON). `events`의 각 항목은 **유빈 님 사건 JSON(linked_events.jsonl 한 줄) 그대로**입니다.
 
 ```json
 {
   "source": "model",
   "events": [
     {
-      "video_id": "drive_001",
-      "vehicle_id": "12",
-      "violation_type": "red_light",
-      "event_sec": 142.5,
-      "rationale": "적색 점등 0.8초 후 정지선 통과"
+      "video_id": "sample01",
+      "scene_id": 1,
+      "track_id": "s1-t2",
+      "kind": "red_light_review",
+      "type": "RED_LIGHT",
+      "status": "UNDETERMINED",
+      "start_sec": 16.566667,
+      "end_sec": 16.833333,
+      "reason": "governing_signal_unresolved",
+      "crossing": { "frame_range": [497, 505], "...": "..." },
+      "v4_evidence": { "...": "..." },
+      "governing_signal": { "state": null, "...": "..." },
+      "observed_signals": [ "..." ],
+      "review_notes": { "...": "..." }
     }
   ]
 }
 ```
-- `violation_type`: `red_light`(적색 신호 직진) / `illegal_uturn`(불법 유턴) / `no_turn_signal`(방향지시등 미점멸)
-- `event_sec`: 원본 영상 기준 경과 초
-- `source`: `example`(정답표 예시) / `model`(모델 결과)
+- 꼭 있어야 하는 값: `kind`, `type`, `status`, `start_sec`, `end_sec`. 나머지는 검사 없이 원본 그대로 보관합니다.
+- `video_id`가 있으면 주소의 영상(UUID 또는 external_id)과 같아야 합니다. 다르면 `400`.
+- 같은 영상에서 `scene_id + track_id + kind + crossing.frame_range`가 같은 사건은 건너뜁니다.
+- `source`: `model`(모델 결과 파일) / `manual`(직접 만든 값, 기본)
 
-응답 `202`: 사건 목록 (`clip_status: "pending"`). 클립은 뒤에서 만들어집니다 (1분 클립당 약 3초).
+응답 `202`
+```json
+{ "created": [ { "id": 3, "clip_status": "pending", "...": "..." } ], "skipped_duplicates": 0 }
+```
+클립은 뒤에서 만들어지고, 영상 `status`가 `queued` → `processing` → `done`으로 바뀝니다.
 
-## 4. 사건 목록 / 상세
+## 4. 사건 목록 / 상세 ⚠️ 형식 변경
 
 `GET /api/v1/videos/{id}/events` (원본 시각 순), `GET /api/v1/events/{event_id}`
 
 ```json
 {
   "id": 1,
-  "video_id": "613f1c2120084d24921095d9a8c3b344",
-  "vehicle_id": "12",
-  "violation_type": "red_light",
-  "event_sec": 142.5,
-  "rationale": "적색 점등 0.8초 후 정지선 통과",
+  "video_id": "3f2a9c0e-5b7d-4e1f-8a6b-2c3d4e5f6a7b",
   "source": "model",
+
+  "scene_id": 1,
+  "track_id": "s1-t2",
+  "kind": "red_light_review",
+  "type": "RED_LIGHT",
+  "type_label": "신호위반",
+  "status": "UNDETERMINED",
+  "status_label": "판단 보류",
+  "reason": "governing_signal_unresolved",
+  "reason_label": "이 차로를 제어하는 신호등을 확정하지 못함",
+  "start_sec": 16.566667,
+  "end_sec": 16.833333,
+  "frame_range": [497, 505],
+  "lane": "unknown",
+  "signal_state": null,
+  "review_notes": {
+    "vehicle_description_ko": "방호벽 오른쪽 분기 차로의 모닝. 차종은 영상 육안 식별.",
+    "crossing_ko": "497~505프레임은 차량 검출 상자 하단 중앙점의 통과 추정 구간이다. ...",
+    "visible_signal_ko": "화면 상단 우측의 가로형 신호등 s1-h32는 ...",
+    "governing_signal_ko": "...",
+    "image": "sample01_모닝_근거.jpg"
+  },
+
   "clip_status": "done",
   "clip_url": "http://localhost:8000/api/v1/events/1/clip",
-  "clip_start_sec": 112.5,
-  "clip_end_sec": 172.5,
-  "event_offset_in_clip_sec": 30.0,
-  "processing_ms": 2999,
-  "clip_error": null
+  "clip_start_sec": 0.0,
+  "clip_end_sec": 40.0,
+  "event_offset_in_clip_sec": 16.567,
+  "processing_ms": 2140,
+  "clip_error": null,
+
+  "violation_type": "red_light",
+  "event_sec": 16.566667,
+  "vehicle_id": "s1-t2",
+  "rationale": "이 차로를 제어하는 신호등을 확정하지 못함"
 }
 ```
-- `event_sec`: 원본 발생 시각 (상세 화면 표시용, 예: 142.5초 → 02:22)
-- `clip_start_sec` / `clip_end_sec`: 클립이 원본의 어디부터 어디까지인지
-- `event_offset_in_clip_sec`: 클립 안에서 사건이 나오는 위치. 보통 30초지만 영상 시작·끝에 걸리면 달라집니다 (예: 원본 10초 사건 → 클립 0~40초, 사건은 클립 10초 지점)
-- `clip_url`: `clip_status`가 `done`일 때만 있음. `failed`면 `clip_error`에 사유
 
-## 5. 클립 재생
+| 필드 | 설명 |
+|---|---|
+| `type` / `type_label` | 위반 유형. 지금 AI가 내는 건 `RED_LIGHT`(신호위반)뿐 |
+| `status` / `status_label` 🆕 | AI 판정. `SUSPECTED`(위반 의심, 검수 대상) / `UNDETERMINED`(판단 보류). **영상 status, clip_status와는 다른 값** |
+| `reason` / `reason_label` 🆕 | 판정 근거 코드와 한국어 문구. 상세 화면의 "판정 근거"에 `reason_label` 사용 |
+| `start_sec` / `end_sec` 🆕 | **원본 발생 시각**(차량이 정지선을 지난 구간, 초). 화면에는 `start_sec`을 쓰면 됨 (16.57초 → 00:16) |
+| `track_id` 🆕 | 차량 추적 ID (예전 `vehicle_id`) |
+| `frame_range` 🆕 | 원본 프레임 번호 구간 (승아 님 정답표 대조용) |
+| `review_notes` 🆕 | 유빈 님이 붙인 한국어 설명. 없으면 `null` (mock·직접 분석 결과에는 없을 수 있음) |
+| `clip_start_sec` / `clip_end_sec` | **클립이 원본의 어디부터 어디까지인지** (`start_sec-30초` ~ `end_sec+30초`, 영상 시작·끝에서 잘림) |
+| `event_offset_in_clip_sec` | 클립 안에서 사건이 나오는 위치 (= `start_sec - clip_start_sec`). 탐색바 표시용 |
+| `clip_url` | `clip_status`가 `done`일 때만 있음. `failed`면 `clip_error`에 사유 |
+| `processing_ms` | 클립 하나 만드는 데 걸린 시간 (승아 님 처리시간 비교용) |
+| `violation_type`, `event_sec`, `vehicle_id`, `rationale` | **[호환용]** 0.2.0 앱 코드가 깨지지 않게 남긴 값. 각각 `type` 소문자, `start_sec`, `track_id`, `reason_label`과 같음. 나중에 없앨 예정 |
+
+상세(`GET /events/{event_id}`)에만 `raw`(유빈 님 원본 JSON 전체: `crossing`, `v4_evidence`, `observed_signals` 등)가 더 붙습니다.
+
+AI 분석에 걸린 전체 시간은 영상 응답(1·2번)의 `analysis_ms`에 있습니다.
+
+## 5. 클립 재생 (변경 없음)
 
 `GET /api/v1/events/{event_id}/clip` → `video/mp4` (H.264/AAC). Range 요청을 지원해서 ExoPlayer에 URL을 그대로 넣으면 됩니다.
 

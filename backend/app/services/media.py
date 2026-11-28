@@ -24,10 +24,10 @@ def probe_duration(path: Path) -> float:
         raise MediaError("영상 길이를 읽을 수 없음 (손상되었거나 영상이 아닌 파일)") from e
 
 
-def clip_window(event_sec: float, duration: float, padding: float) -> tuple[float, float]:
-    """사건 앞뒤 padding초. 영상 시작·끝에 걸리면 실제 남은 구간만."""
-    start = max(0.0, event_sec - padding)
-    end = min(duration, event_sec + padding)
+def clip_window(start_sec: float, end_sec: float, duration: float, padding: float) -> tuple[float, float]:
+    """사건(start_sec~end_sec) 앞뒤 padding초. 영상 시작·끝에 걸리면 실제 남은 구간만."""
+    start = max(0.0, start_sec - padding)
+    end = min(duration, max(start_sec, end_sec) + padding)
     return round(start, 3), round(end, 3)
 
 

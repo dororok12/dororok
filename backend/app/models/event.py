@@ -1,17 +1,26 @@
-"""위반 의심 사건과 그 클립."""
+"""위반 의심 사건(유빈 님 linked_events.jsonl 한 줄 = 사건 1건)과 그 클립.
+
+원본 JSON은 raw 컬럼에 통째로 보관하고, 목록·검색에 쓰는 값만 따로 컬럼으로 뺐다.
+"""
 from datetime import datetime
 
-from sqlalchemy import DateTime, Double, ForeignKey, Integer, String, Text, func
+from sqlalchemy import JSON, DateTime, Double, ForeignKey, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
 
 
-class ViolationType:
-    RED_LIGHT = "red_light"            # 적색 신호 직진
-    ILLEGAL_UTURN = "illegal_uturn"    # 불법 유턴
-    NO_TURN_SIGNAL = "no_turn_signal"  # 차로 변경 시 방향지시등 미점멸
-    ALL = (RED_LIGHT, ILLEGAL_UTURN, NO_TURN_SIGNAL)
+class EventType:
+    """유빈 님 JSON의 type. 지금 워커가 내는 건 RED_LIGHT뿐이다."""
+    RED_LIGHT = "RED_LIGHT"            # 신호위반 (적색 신호 통과)
+    ILLEGAL_UTURN = "ILLEGAL_UTURN"    # 불법 유턴 (예정)
+    NO_TURN_SIGNAL = "NO_TURN_SIGNAL"  # 방향지시등 미점멸 (예정)
+
+
+class EventStatus:
+    """유빈 님 JSON의 status = AI 판정 결과."""
+    SUSPECTED = "SUSPECTED"        # 위반 의심 → 검수 대상
+    UNDETERMINED = "UNDETERMINED"  # 판단 보류 (근거 부족)
 
 
 class ClipStatus:
@@ -22,15 +31,31 @@ class ClipStatus:
 
 class Event(Base):
     __tablename__ = "events"
+    # 같은 영상에 같은 사건이 두 번 저장되지 않게 막는다 (재시도·중복 등록 방지).
+    __table_args__ = (UniqueConstraint("video_id", "dedup_key", name="uq_event_video_dedup"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     video_id: Mapped[str] = mapped_column(ForeignKey("videos.id", ondelete="CASCADE"), index=True)
-    vehicle_id: Mapped[str | None] = mapped_column(String(64))
-    violation_type: Mapped[str] = mapped_column(String(32))
-    event_sec: Mapped[float] = mapped_column(Double)        # 원본 영상 기준 경과 초
-    rationale: Mapped[str | None] = mapped_column(Text)    # 판정 근거
-    source: Mapped[str] = mapped_column(String(20), default="example")  # example(정답표) / model(유빈 님 결과)
+    job_id: Mapped[str | None] = mapped_column(String(32))           # 어떤 분석 작업에서 나왔는지
+    source: Mapped[str] = mapped_column(String(20), default="model")  # model(워커) / mock / manual(직접 등록)
 
+    # ---- 유빈 님 JSON에서 꺼낸 주요 값 ----
+    scene_id: Mapped[int | None] = mapped_column(Integer)
+    track_id: Mapped[str | None] = mapped_column(String(64))         # 차량 추적 ID (예: s1-t2)
+    kind: Mapped[str] = mapped_column(String(64))                    # 예: red_light_review
+    type: Mapped[str] = mapped_column(String(32))                    # 예: RED_LIGHT
+    status: Mapped[str] = mapped_column(String(20))                  # SUSPECTED / UNDETERMINED
+    reason: Mapped[str | None] = mapped_column(String(128))          # 예: governing_signal_unresolved
+    start_sec: Mapped[float] = mapped_column(Double)                 # 원본 기준 통과 시작(초)
+    end_sec: Mapped[float] = mapped_column(Double)                   # 원본 기준 통과 끝(초)
+    frame_start: Mapped[int | None] = mapped_column(Integer)         # crossing.frame_range[0]
+    frame_end: Mapped[int | None] = mapped_column(Integer)           # crossing.frame_range[1]
+    lane: Mapped[str | None] = mapped_column(String(32))
+    signal_state: Mapped[str | None] = mapped_column(String(16))     # governing_signal.state (red/green/null)
+    dedup_key: Mapped[str] = mapped_column(String(255))              # scene|track|kind|프레임구간
+    raw: Mapped[dict] = mapped_column(JSON)                          # 원본 JSON 전체
+
+    # ---- 클립 ----
     clip_status: Mapped[str] = mapped_column(String(20), default=ClipStatus.PENDING)
     clip_path: Mapped[str | None] = mapped_column(String(512))
     clip_start_sec: Mapped[float | None] = mapped_column(Double)  # 원본 기준 클립 시작
