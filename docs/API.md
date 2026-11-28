@@ -170,6 +170,8 @@ val req = Request.Builder().url("$base/api/v1/uploads/$uploadId/chunks/$index").
 
 분석 다시 돌리기: `POST /api/v1/videos/{id}/analyze` → `202`. 이미 `queued`/`processing`이면 `409`. 이미 저장된 사건은 두 번 저장되지 않습니다.
 
+클립만 다시 만들기(AI 재분석 없음): `POST /api/v1/videos/{id}/clips` → `202`. 아직 안 만든 클립과 실패한 클립만 다시 만듭니다. 분석은 끝났는데 클립 단계에서 멈추거나 실패했을 때 씁니다. 작업 중이면 `409`.
+
 ## 3. 사건 직접 등록 (테스트용, 앱에서는 안 씀)
 
 업로드하면 분석 결과가 자동으로 저장되므로 보통은 필요 없습니다. 유빈 님 JSON을 손으로 넣어 볼 때 씁니다.

@@ -99,6 +99,23 @@ def analyze_video(video_id: str, db: Session = Depends(get_db)):
     return _video_out(video)
 
 
+@router.post("/videos/{video_id}/clips", response_model=VideoOut, status_code=202,
+             summary="클립만 다시 만들기 (AI 재분석 없음)")
+def remake_clips(video_id: str, db: Session = Depends(get_db)):
+    """이미 저장된 사건으로 클립만 만든다. 아직 안 만든(pending) 클립과 실패한(failed) 클립이 대상.
+
+    AI 분석이 끝났는데 클립 단계에서 멈췄거나 실패했을 때 쓴다. 분석 중(queued/processing)이면 409.
+    """
+    video = _video_or_404(db, video_id)
+    if video.status in VideoStatus.BUSY:
+        raise HTTPException(409, f"작업 중 (status={video.status}). 끝난 뒤 다시 시도")
+    if not video.events:
+        raise HTTPException(400, "사건이 없어 만들 클립이 없음")
+    analysis_service.enqueue_clips(db, video, retry_failed=True)
+    db.refresh(video)
+    return _video_out(video)
+
+
 @router.delete("/videos/{video_id}", status_code=204, summary="영상과 클립 삭제")
 def delete_video(video_id: str, db: Session = Depends(get_db)):
     video = _video_or_404(db, video_id)
@@ -131,9 +148,7 @@ def add_events(video_id: str, body: EventsIn, db: Session = Depends(get_db)):
         rows.append(ev.model_dump(mode="json", exclude_unset=True))
     created, skipped = analysis_service.save_events(db, video, rows, source=body.source)
     if created:
-        video.status = VideoStatus.QUEUED
-        db.commit()
-        analysis_service.enqueue_clips(video.id)
+        analysis_service.enqueue_clips(db, video)
     return EventsAdded(created=[_event_out(e) for e in created], skipped_duplicates=skipped)
 
 
