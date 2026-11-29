@@ -179,7 +179,7 @@ val req = Request.Builder().url("$base/api/v1/uploads/$uploadId/chunks/$index").
 
 > **done이어도 사건별 `clip_status`가 `failed`일 수 있습니다.** AI가 찾은 사건 정보는 그대로 남고, 그 사건의 클립(앞뒤 30초 mp4)만 만들지 못한 경우입니다(디스크 부족, ffmpeg 오류 등). 이때 `clip_url`은 없고 `clip_error`에 사유가 있습니다. 앱에서는 "클립 없음"으로 표시하면 되고, 서버에서 `POST /videos/{id}/clips`로 다시 만들 수 있습니다.
 
-`error` 코드: `invalid_upload`·`invalid_upload_id`(영상 거절), `unsupported_format`(mp4 아님), `analysis_failed`, `analysis_timeout`, `internal_error`(서버 내부 오류, 서버 로그 확인), `worker_not_configured`/`worker_not_installed`/`storage_configuration_invalid`/`analyzer_not_configured`(서버 설정 문제).
+`error` 코드: `invalid_upload`·`invalid_upload_id`(영상 거절), `unsupported_format`(mp4 아님), `analysis_failed`, `analysis_timeout`, `source_mismatch`(GPU 워커가 받은 원본이 서버 파일과 다름), `source_changed`(분석 대기 중 원본이 바뀜), `device_unavailable`(GPU 워커 PC에서 GPU를 쓸 수 없음), `internal_error`(서버 내부 오류, 서버 로그 확인), `analyzer_not_configured`(서버 설정 문제).
 
 분석 다시 돌리기: `POST /api/v1/videos/{id}/analyze` → `202`. 이미 `queued`/`processing`이면 `409`. 이미 저장된 사건은 두 번 저장되지 않습니다.
 
