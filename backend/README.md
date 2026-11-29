@@ -8,14 +8,19 @@ FastAPI + MariaDB. 담당: 최규섭
 app/
 ├── main.py      서버 입구, 라우터 등록, /health
 ├── config.py    .env 설정 읽기
-├── db.py        MariaDB 연결
-├── models/      DB 테이블 (videos, events)
+├── db.py        MariaDB 연결 (EC2에서는 RDS MySQL)
+├── security.py  비밀번호 해시, JWT, 클립 주소 서명
+├── deps.py      로그인한 회원 꺼내기 (Authorization 헤더)
+├── models/      DB 테이블 (users, password_resets, videos, chunk_uploads, events)
 ├── schemas/     요청·응답 JSON 형식
-├── routers/     API 주소 (요청 받기만, 로직 없음)
+├── routers/     API 주소 (auth, videos, uploads. 요청 받기만, 로직 없음)
 ├── services/    실제 처리
+│   ├── auth_service.py      회원가입·로그인·비밀번호 재설정
 │   ├── video_service.py     업로드 저장·삭제
 │   ├── chunk_service.py     조각 업로드 (시작·조각 저장·합치기·24시간 정리)
 │   ├── analysis_service.py  분석 대기열 → 사건 저장(중복 방지) → 클립 생성
+│   ├── clip_plan.py         클립 구간 정하기 (앞·뒤 1분 영상 이어 붙이기, 기다리기)
+│   ├── recording.py         블랙박스 파일명(OWD_날짜_시각_F)에서 촬영 시각 읽기
 │   ├── gpu_service.py       GPU 작업 큐 연결 (ANALYZER=real)
 │   └── media.py             ffmpeg/ffprobe 호출
 ├── gpu_dispatch/ GPU 워커용 작업 큐와 /gpu/jobs API (AI 담당이 준 코드, 수정하지 않음)
@@ -30,16 +35,21 @@ storage/         (git 제외)
 └── clips/<영상 UUID>/event_<n>.mp4  사건 클립
 ```
 
-## 전체 흐름 (0.4.0)
+## 전체 흐름 (0.6.0)
 
 ```
+로그인 (POST /auth/login → access_token, 이후 모든 요청에 Authorization: Bearer)
 앱 업로드 (한 번에 POST /videos, 또는 10MB 조각 POST /uploads → PUT 조각들 → complete)
           ─→ storage/uploads/<UUID>/source.mp4 확정 ─→ status=queued
           ─→ mock: 작업 스레드가 가짜 사건 1건 생성
              real: GPU 작업 큐에 넣음 → GPU 워커가 가져가 분석(status=processing) → 결과 도착
           ─→ 사건 JSON을 events 테이블에 저장
                (같은 영상에서 scene_id+track_id+kind+frame_range가 같으면 건너뜀)
-          ─→ 사건마다 [start_sec-30초, end_sec+30초] 클립 생성 ─→ status=done
+          ─→ 사건마다 [start_sec-30초, end_sec+30초] 클립 생성
+               구간이 영상 앞·뒤를 넘으면 같은 회원의 바로 앞·뒤 1분 전방 영상을 이어 붙여 자름
+               앞·뒤 영상이 아직 없으면 clip_status=waiting으로 최대 CLIP_WAIT_SEC(기본 180초) 기다림
+               (그동안 영상 status는 processing). 지나면 있는 영상만으로 자름
+          ─→ status=done
           (영상 거절·분석 실패면 status=failed, error에 사유 코드)
 ```
 
