@@ -1,6 +1,6 @@
 """영상 업로드 저장과 삭제.
 
-저장 위치는 유빈 님 워커 규칙을 따른다: storage/uploads/<소문자 하이픈 UUID>/source.mp4
+저장 위치는 AI 워커 규칙을 따른다: storage/uploads/<소문자 하이픈 UUID>/source.mp4
 업로드 중에는 source.part 로 받다가, 크기·길이 검사가 끝나면 이름을 바꿔 확정한다.
 (워커가 덜 받은 파일을 읽는 일이 없게 하려는 것)
 """

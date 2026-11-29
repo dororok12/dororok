@@ -3,7 +3,7 @@
 서버를 띄운 뒤 **http://<서버주소>:8000/docs** 에서 모든 API를 직접 눌러볼 수 있습니다.
 모든 주소 앞에 `/api/v1`이 붙습니다.
 
-> ## ⚠️ 0.2.0 → 0.4.0 앱(서영 님) 영향 요약
+> ## ⚠️ 0.2.0 → 0.4.0 앱 영향 요약
 >
 > | 번호 | 바뀐 점 | 앱에서 할 일 |
 > |---|---|---|
@@ -174,8 +174,10 @@ val req = Request.Builder().url("$base/api/v1/uploads/$uploadId/chunks/$index").
 | `uploaded` | 저장만 됨, 분석 요청 전 (서버 설정 `AUTO_ANALYZE=false`일 때만) | - |
 | `queued` 🆕 | 분석 대기 중 (앞 영상 분석이 끝나길 기다림) | 계속 조회 |
 | `processing` | AI 분석 + 클립 생성 중 | 계속 조회. 클립 단계에선 `clips_done`/`event_count`로 진행률 |
-| `done` | 분석과 모든 클립 완료. **사건 0건이어도 done** | 사건 목록 조회 |
+| `done` | 분석과 클립 작업이 끝남. **사건 0건이어도 done**. 클립이 실패해도 done이므로 사건별 `clip_status`를 확인 | 사건 목록 조회 |
 | `failed` | 실패. `error`에 사유 코드 | 실패 표시 |
+
+> **done이어도 사건별 `clip_status`가 `failed`일 수 있습니다.** AI가 찾은 사건 정보는 그대로 남고, 그 사건의 클립(앞뒤 30초 mp4)만 만들지 못한 경우입니다(디스크 부족, ffmpeg 오류 등). 이때 `clip_url`은 없고 `clip_error`에 사유가 있습니다. 앱에서는 "클립 없음"으로 표시하면 되고, 서버에서 `POST /videos/{id}/clips`로 다시 만들 수 있습니다.
 
 `error` 코드: `invalid_upload`·`invalid_upload_id`(영상 거절), `unsupported_format`(mp4 아님), `analysis_failed`, `analysis_timeout`, `internal_error`(서버 내부 오류, 서버 로그 확인), `worker_not_configured`/`worker_not_installed`/`storage_configuration_invalid`/`analyzer_not_configured`(서버 설정 문제).
 

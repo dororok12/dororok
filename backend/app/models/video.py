@@ -18,7 +18,7 @@ class VideoStatus:
 
 
 def new_video_id() -> str:
-    """유빈 님 워커가 요구하는 형식: 소문자 + 하이픈이 있는 UUID (36자)."""
+    """AI 워커가 요구하는 형식: 소문자 + 하이픈이 있는 UUID (36자)."""
     return str(uuid.uuid4())
 
 
@@ -26,7 +26,7 @@ class Video(Base):
     __tablename__ = "videos"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_video_id)
-    # 팀 공통 영상 ID (승아 님 정답표·유빈 님 샘플의 video_id, 예: sample01). 없어도 된다.
+    # 팀 공통 영상 ID (정답표·AI 워커 샘플의 video_id, 예: sample01). 없어도 된다.
     external_id: Mapped[str | None] = mapped_column(String(64), unique=True, index=True)
     original_filename: Mapped[str] = mapped_column(String(255))
     stored_path: Mapped[str] = mapped_column(String(512))   # storage/uploads/<id>/source.mp4

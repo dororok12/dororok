@@ -21,7 +21,7 @@ LEGACY_TYPES = {"RED_LIGHT": "red_light", "ILLEGAL_UTURN": "illegal_uturn", "NO_
 # ---------- 3번 사건 등록 (요청) ----------
 
 class LinkedEventIn(BaseModel):
-    """유빈 님 사건 JSON 한 건 (linked_events.jsonl 한 줄과 같은 형식).
+    """AI 워커 사건 JSON 한 건 (linked_events.jsonl 한 줄과 같은 형식).
 
     아래 필드만 검사하고, 나머지 필드(crossing 세부값, v4_evidence, observed_signals, review_notes 등)는
     검사 없이 그대로 받아 원본으로 보관한다.
@@ -56,7 +56,7 @@ class EventOut(BaseModel):
     video_id: str = Field(examples=["3f2a9c0e-5b7d-4e1f-8a6b-2c3d4e5f6a7b"])
     source: str = Field(description="model / mock / manual", examples=["model"])
 
-    # 유빈 님 JSON의 주요 값
+    # AI 워커 JSON의 주요 값
     scene_id: int | None = Field(examples=[1])
     track_id: str | None = Field(description="차량 추적 ID", examples=["s1-t2"])
     kind: str = Field(examples=["red_light_review"])
@@ -71,7 +71,7 @@ class EventOut(BaseModel):
     frame_range: list[int] | None = Field(None, examples=[[497, 505]])
     lane: str | None = Field(examples=["unknown"])
     signal_state: str | None = Field(description="이 차로 신호 색 (확정 못 하면 null)", examples=[None])
-    review_notes: dict[str, Any] | None = Field(None, description="유빈 님이 붙인 한국어 설명 (있을 때만)")
+    review_notes: dict[str, Any] | None = Field(None, description="사람이 손으로 붙인 한국어 설명 (있을 때만)")
 
     # 클립
     clip_status: Literal["pending", "done", "failed"] = Field(examples=["done"])
@@ -92,7 +92,7 @@ class EventOut(BaseModel):
 
 
 class EventDetailOut(EventOut):
-    raw: dict[str, Any] = Field(description="유빈 님 원본 JSON 전체")
+    raw: dict[str, Any] = Field(description="AI 워커 원본 JSON 전체")
 
 
 class EventsAdded(BaseModel):

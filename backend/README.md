@@ -19,9 +19,9 @@ app/
 │   └── media.py             ffmpeg/ffprobe 호출
 └── analyzer/    AI 분석기 연결
     ├── mock.py              가짜 분석기 (워커 없이 사건 1건 생성)
-    ├── real.py              유빈 님 워커(dororok) 호출
+    ├── real.py              AI 워커(dororok) 호출
     ├── linked_events.py     linked_events.jsonl 읽기, 컬럼 변환, 중복 방지 키
-    └── fixtures/            유빈 님 sample01 사건 JSON (mock이 사용)
+    └── fixtures/            sample01 사건 JSON (mock이 사용)
 storage/         (git 제외)
 ├── uploads/<영상 UUID>/source.mp4   원본
 ├── chunks/<업로드 UUID>/<n>.part     조각 업로드 임시 (완료되면 지워짐)
@@ -56,7 +56,7 @@ storage/         (git 제외)
    설치 후 새 터미널에서 `ffmpeg -version`이 나오면 됩니다. PATH에 안 잡히면 `.env`의 `FFMPEG_PATH`, `FFPROBE_PATH`에 전체 경로를 넣습니다.
 1. MariaDB 실행 (Docker Desktop 필요, wsl에서 도커 깔고 실행함)
    ```
-   cd "/mnt/c/Users/gsc09/OneDrive/Desktop/도로록-p실무프로젝트/backend"
+   cd <프로젝트 폴더>/backend
    docker compose up -d
    ```
    **0.3.0 이하에서 올라온 경우 꼭 한 번 DB를 지웠다 다시 띄우세요.** 영상 ID·사건 컬럼·파일 크기 컬럼이 바뀌었고 조각 업로드 테이블이 생겼습니다.
@@ -65,13 +65,15 @@ storage/         (git 제외)
    docker compose up -d
    ```
    예전 `storage/videos`, `storage/clips` 폴더도 지워도 됩니다.
-2. 가상환경과 패키지
+2. 가상환경과 패키지 (가상환경은 **프로젝트 루트의 `.venv` 하나**만 씁니다. real 분석용 워커 패키지도 여기에 설치합니다)
    ```
-   cd backend
+   cd <프로젝트 폴더>          (backend 폴더의 한 단계 위)
    python -m venv .venv
    .venv\Scripts\activate
+   cd backend
    python -m pip install -r requirements.txt
    ```
+   예전에 `backend\.venv`를 만들었다면 이제 쓰지 않으니 지워도 됩니다.
 3. 설정 파일
    ```
    copy .env.example .env
@@ -86,9 +88,9 @@ storage/         (git 제외)
 
 ## 진짜 AI 분석(real) 켜기
 
-mock은 앱 연동 확인용이고, 실제 분석은 유빈 님 워커를 씁니다.
+mock은 앱 연동 확인용이고, 실제 분석은 AI 워커를 씁니다.
 
-1. 유빈 님이 준 워커 압축본을 `backend/worker/`에 풉니다. (`backend/worker/dororok/`, `backend/worker/weights/`가 보이면 됨)
+1. AI 담당이 준 워커 압축본을 `backend/worker/`에 풉니다. (`backend/worker/dororok/`, `backend/worker/weights/`가 보이면 됨)
    워커 폴더는 git에 올리지 않습니다 (.gitignore에 등록됨). 사건 샘플은 `docs/samples/`에 있습니다.
 2. 서버를 돌리는 가상환경을 켠 상태에서 워커 패키지를 추가로 설치합니다. (torch 등이라 몇 분, 1~2GB 받음)
    ```

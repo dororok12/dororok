@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     public_base_url: str = "http://localhost:8000"
 
     # 저장 위치. storage/ 아래에 uploads(원본), results(분석 결과), clips(클립)가 생긴다.
-    # 유빈 님 워커 규칙: 원본 폴더와 결과 폴더는 서로 겹치면 안 된다.
+    # AI 워커 규칙: 원본 폴더와 결과 폴더는 서로 겹치면 안 된다.
     storage_dir: Path = Path("storage")
     clip_padding_sec: float = 30.0         # 사건 앞뒤로 자를 길이
     max_upload_mb: int = 4096              # 업로드 최대 크기 (워커 한도 4GB)
@@ -27,8 +27,8 @@ class Settings(BaseSettings):
     ffprobe_path: str = "ffprobe"
 
     # 분석기 선택
-    #   mock: 워커 없이 가짜 사건 1건을 만든다 (유빈 님 sample01 JSON을 본뜬 것). 앱 연동·테스트용.
-    #   real: 유빈 님 워커(dororok)의 analyze_upload를 호출한다. WORKER_DIR가 필요하다.
+    #   mock: 워커 없이 가짜 사건 1건을 만든다 (sample01 사건 JSON을 본뜬 것). 앱 연동·테스트용.
+    #   real: AI 워커(dororok)의 analyze_upload를 호출한다. WORKER_DIR가 필요하다.
     analyzer: str = "mock"
     # 워커 폴더 (dororok/ 와 weights/ 가 들어 있는 폴더). 예: ./worker (backend/worker)
     worker_dir: Path | None = Path("worker")

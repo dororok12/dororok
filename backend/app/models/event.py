@@ -1,4 +1,4 @@
-"""위반 의심 사건(유빈 님 linked_events.jsonl 한 줄 = 사건 1건)과 그 클립.
+"""위반 의심 사건(AI 워커 linked_events.jsonl 한 줄 = 사건 1건)과 그 클립.
 
 원본 JSON은 raw 컬럼에 통째로 보관하고, 목록·검색에 쓰는 값만 따로 컬럼으로 뺐다.
 """
@@ -11,14 +11,14 @@ from app.db import Base
 
 
 class EventType:
-    """유빈 님 JSON의 type. 지금 워커가 내는 건 RED_LIGHT뿐이다."""
+    """AI 워커 JSON의 type. 지금 워커가 내는 건 RED_LIGHT뿐이다."""
     RED_LIGHT = "RED_LIGHT"            # 신호위반 (적색 신호 통과)
     ILLEGAL_UTURN = "ILLEGAL_UTURN"    # 불법 유턴 (예정)
     NO_TURN_SIGNAL = "NO_TURN_SIGNAL"  # 방향지시등 미점멸 (예정)
 
 
 class EventStatus:
-    """유빈 님 JSON의 status = AI 판정 결과."""
+    """AI 워커 JSON의 status = AI 판정 결과."""
     SUSPECTED = "SUSPECTED"        # 위반 의심 → 검수 대상
     UNDETERMINED = "UNDETERMINED"  # 판단 보류 (근거 부족)
 
@@ -39,7 +39,7 @@ class Event(Base):
     job_id: Mapped[str | None] = mapped_column(String(32))           # 어떤 분석 작업에서 나왔는지
     source: Mapped[str] = mapped_column(String(20), default="model")  # model(워커) / mock / manual(직접 등록)
 
-    # ---- 유빈 님 JSON에서 꺼낸 주요 값 ----
+    # ---- AI 워커 JSON에서 꺼낸 주요 값 ----
     scene_id: Mapped[int | None] = mapped_column(Integer)
     track_id: Mapped[str | None] = mapped_column(String(64))         # 차량 추적 ID (예: s1-t2)
     kind: Mapped[str] = mapped_column(String(64))                    # 예: red_light_review

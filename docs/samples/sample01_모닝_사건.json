@@ -1,0 +1,329 @@
+{
+  "video_id": "sample01",
+  "scene_id": 1,
+  "track_id": "s1-t2",
+  "kind": "red_light_review",
+  "type": "RED_LIGHT",
+  "status": "UNDETERMINED",
+  "start_sec": 16.566667,
+  "end_sec": 16.833333,
+  "reason": "governing_signal_unresolved",
+  "crossing": {
+    "frame_range": [
+      497,
+      505
+    ],
+    "time_range_sec": [
+      16.566667,
+      16.833333
+    ],
+    "measurement": "bounding_box_bottom_center",
+    "front_crossing_time_sec": null,
+    "timing_source": "background_registered_paint_and_track",
+    "registered_support_frames": 4,
+    "bracket_observations": [
+      {
+        "frame_index": 497,
+        "time_sec": 16.566667,
+        "box": [
+          1588,
+          592,
+          1781,
+          754
+        ],
+        "proxy_xy": [
+          1684.5,
+          754
+        ],
+        "registered_points": [
+          [
+            1615,
+            748
+          ],
+          [
+            1750,
+            741
+          ]
+        ]
+      },
+      {
+        "frame_index": 505,
+        "time_sec": 16.833333,
+        "box": [
+          1586,
+          595,
+          1755,
+          739
+        ],
+        "proxy_xy": [
+          1670.5,
+          739
+        ],
+        "registered_points": [
+          [
+            1620,
+            748
+          ],
+          [
+            1755,
+            740
+          ]
+        ]
+      }
+    ]
+  },
+  "v4_evidence": {
+    "model": "v4",
+    "status": "corroborated_paint",
+    "support_frames": 3,
+    "before_proxy_frames": [],
+    "after_proxy_frames": [
+      502,
+      509
+    ],
+    "two_sided": false,
+    "matches": [
+      {
+        "frame_index": 502,
+        "time_sec": 16.733333,
+        "learned_points": [
+          [
+            1641,
+            750
+          ],
+          [
+            1745,
+            738
+          ]
+        ],
+        "registered_points": [
+          [
+            1618,
+            748
+          ],
+          [
+            1753,
+            741
+          ]
+        ],
+        "proxy_xy": [
+          1675.5,
+          741
+        ],
+        "signed_proxy_distance_px": -5.02,
+        "max_geometry_error_px": 3.41,
+        "visible_sample_points_of_7": 5
+      },
+      {
+        "frame_index": 504,
+        "time_sec": 16.8,
+        "learned_points": [
+          [
+            1624,
+            742
+          ],
+          [
+            1718,
+            742
+          ]
+        ],
+        "registered_points": [
+          [
+            1619,
+            748
+          ],
+          [
+            1755,
+            740
+          ]
+        ],
+        "proxy_xy": [
+          1672.0,
+          741
+        ],
+        "signed_proxy_distance_px": -1.0,
+        "max_geometry_error_px": 5.71,
+        "visible_sample_points_of_7": 7
+      },
+      {
+        "frame_index": 509,
+        "time_sec": 16.966667,
+        "learned_points": [
+          [
+            1620,
+            750
+          ],
+          [
+            1718,
+            751
+          ]
+        ],
+        "registered_points": [
+          [
+            1620,
+            748
+          ],
+          [
+            1756,
+            740
+          ]
+        ],
+        "proxy_xy": [
+          1662.5,
+          733
+        ],
+        "signed_proxy_distance_px": -17.43,
+        "max_geometry_error_px": 8.76,
+        "visible_sample_points_of_7": 7
+      }
+    ]
+  },
+  "lane": "unknown",
+  "governing_signal": {
+    "status": "unassigned",
+    "movement_id": null,
+    "head_id": null,
+    "state": null,
+    "red_at_proxy_crossing": null
+  },
+  "observed_signals": [
+    {
+      "head_id": "s1-h32",
+      "color_frames": {
+        "red": [
+          497,
+          498,
+          501,
+          502,
+          503,
+          504
+        ]
+      },
+      "first_box": [
+        1515,
+        375,
+        1570,
+        402
+      ],
+      "missing_frames": [
+        499,
+        500,
+        505
+      ]
+    },
+    {
+      "head_id": "s1-h37",
+      "color_frames": {
+        "green": [
+          497,
+          498,
+          500,
+          501,
+          502,
+          504
+        ]
+      },
+      "first_box": [
+        1090,
+        577,
+        1100,
+        591
+      ],
+      "missing_frames": [
+        499,
+        503,
+        505
+      ]
+    },
+    {
+      "head_id": "s1-h38",
+      "color_frames": {
+        "unknown": [
+          497,
+          498,
+          499,
+          500
+        ],
+        "red": [
+          501,
+          502,
+          503,
+          504,
+          505
+        ]
+      },
+      "first_box": [
+        1258,
+        397,
+        1310,
+        417
+      ],
+      "missing_frames": []
+    },
+    {
+      "head_id": "s1-h40",
+      "color_frames": {
+        "unknown": [
+          497,
+          498,
+          499,
+          501,
+          502,
+          503,
+          504,
+          505
+        ],
+        "yellow": [
+          500
+        ]
+      },
+      "first_box": [
+        1116,
+        407,
+        1168,
+        428
+      ],
+      "missing_frames": []
+    },
+    {
+      "head_id": "s1-h41",
+      "color_frames": {
+        "unknown": [
+          499,
+          500
+        ]
+      },
+      "first_box": [
+        1103,
+        561,
+        1119,
+        597
+      ],
+      "missing_frames": [
+        497,
+        498,
+        501,
+        502,
+        503,
+        504,
+        505
+      ]
+    }
+  ],
+  "review_notes": {
+    "vehicle_description_ko": "방호벽 오른쪽 분기 차로의 모닝. 차종은 영상 육안 식별.",
+    "crossing_ko": "497~505프레임은 차량 검출 상자 하단 중앙점의 통과 추정 구간이다. 통과 직전 차량에 가려진 선은 인접 프레임의 노면을 정합해 추정했고 v4가 같은 선을 지지한 시점은 502·504·509프레임이다. 앞범퍼 최초 통과 시각은 확인되지 않았다.",
+    "visible_signal_ko": "화면 상단 우측의 가로형 신호등 s1-h32는 통과 구간 9프레임 중 6프레임에서 적색으로 관측됐다. 다른 3프레임에서는 해당 신호등이 검출되지 않았다.",
+    "governing_signal_ko": "영상에서 방호벽 우측의 차량 진행은 보이지만, 이 방향을 제어하는 신호등은 확정할 수 없다. 차로별 신호 운영 자료 또는 대응 관계를 확인할 수 있는 추가 촬영 근거가 필요하다.",
+    "training_label": null,
+    "image": "sample01_모닝_근거.jpg",
+    "source_sha256": "97b79c6307c5d02847d51fd4834918ae0c0a5b1044905074c16dc6e19dbbb662",
+    "source_fps": 30.0,
+    "source_frame_count": 1200,
+    "source_size_px": [
+      1920,
+      1080
+    ],
+    "frame_index_base": 0
+  }
+}

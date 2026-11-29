@@ -1,4 +1,4 @@
-"""유빈 님 사건 JSON(linked_events.jsonl 한 줄) 읽기와 DB 컬럼으로 바꾸기."""
+"""AI 워커 사건 JSON(linked_events.jsonl 한 줄) 읽기와 DB 컬럼으로 바꾸기."""
 import json
 from pathlib import Path
 
@@ -24,7 +24,7 @@ def frame_range(raw: dict) -> tuple[int | None, int | None]:
 
 
 def dedup_key(raw: dict) -> str:
-    """중복 방지 키. 유빈 님 안내: video_id + scene_id + track_id + kind + crossing.frame_range.
+    """중복 방지 키. AI 워커 안내: video_id + scene_id + track_id + kind + crossing.frame_range.
 
     video_id는 DB의 (video_id, dedup_key) 묶음 제약으로 따로 들어가므로 여기선 나머지만 이어 붙인다.
     frame_range가 없으면 대신 start_sec~end_sec를 쓴다.

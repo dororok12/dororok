@@ -1,4 +1,4 @@
-"""유빈 님 워커 호출.
+"""AI 워커 호출.
 
 워커는 storage/uploads/<영상 UUID>/source.mp4 를 읽고, 결과를 storage/results/<job_id>/ 에 만든다.
 워커는 내부에서 별도 프로세스를 띄워 분석하므로 여기서는 결과만 기다린다.

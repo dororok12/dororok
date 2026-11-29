@@ -127,7 +127,7 @@ def delete_video(video_id: str, db: Session = Depends(get_db)):
 @router.post("/videos/{video_id}/events", response_model=EventsAdded, status_code=202,
              summary="3. 사건 직접 등록 (테스트용) → 클립 생성")
 def add_events(video_id: str, body: EventsIn, db: Session = Depends(get_db)):
-    """유빈 님 사건 JSON(linked_events.jsonl 한 줄과 같은 형식)을 그대로 넣는다.
+    """AI 워커 사건 JSON(linked_events.jsonl 한 줄과 같은 형식)을 그대로 넣는다.
 
     보통은 업로드 후 자동 분석이 사건을 저장하므로 앱에서는 쓰지 않는다.
     같은 사건(scene_id+track_id+kind+frame_range)은 다시 넣어도 건너뛴다.

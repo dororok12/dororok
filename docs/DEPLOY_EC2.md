@@ -1,6 +1,6 @@
 # EC2 배포 안내 (Ubuntu 24.04 + RDS MySQL, mock 분석)
 
-이번 배포의 목표는 **업로드 → 클립 생성 → 앱(서영 님)에서 재생**이 인터넷을 거쳐 되는지 확인하는 것입니다.
+이번 배포의 목표는 **업로드 → 클립 생성 → 앱에서 재생**이 인터넷을 거쳐 되는지 확인하는 것입니다.
 AI 분석은 `ANALYZER=mock`(가짜 사건 1건)으로 두고, 진짜 분석(real)은 올리지 않습니다.
 
 | 항목 | 값 |
@@ -262,7 +262,7 @@ curl.exe http://<EC2_IP>:8000/api/v1/videos/<id>
 # 3) 사건 목록 → clip_status가 done이고 clip_url이 http://<EC2_IP>:8000/... 인지 확인
 curl.exe http://<EC2_IP>:8000/api/v1/videos/<id>/events
 ```
-4) `clip_url`을 브라우저에 붙여 넣어 재생되는지 확인합니다. 그다음 서영 님 앱에 서버 주소를 `http://<EC2_IP>:8000`으로 넣고 같은 흐름을 확인합니다.
+4) `clip_url`을 브라우저에 붙여 넣어 재생되는지 확인합니다. 그다음 앱에 서버 주소를 `http://<EC2_IP>:8000`으로 넣고 같은 흐름을 확인합니다.
    - 앱은 http 주소이므로 Android `network_security_config`에서 이 IP(또는 개발용 cleartext)를 허용해야 합니다.
 5) 큰 파일은 조각 업로드(`/api/v1/uploads`, docs/API.md 1-B)로 한 번 시험합니다.
 

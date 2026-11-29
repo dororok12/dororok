@@ -54,5 +54,5 @@ android/app/release/
 .DS_Store
 Thumbs.db
 
-# ===== 유빈 님 AI 워커 (압축본에서 따로 받아 backend/worker/에 풀기) =====
+# ===== AI 워커 (압축본에서 따로 받아 backend/worker/에 풀기) =====
 backend/worker/
