@@ -110,7 +110,7 @@ GPU 워커가 /gpu/jobs/claim 으로 가져가 원본을 내려받음 → status
    $env:DOROROK_WORKER_TOKEN="<같은 값>"
    .\.venv\Scripts\python.exe .\review_worker.py --server http://127.0.0.1:8000 --device cuda:0
    ```
-   같은 PC가 아니면 서버 주소는 **HTTPS**여야 합니다 (워커가 http는 localhost만 허용). nginx를 쓰면 `/gpu/`도 백엔드로 넘기고 `client_max_body_size`를 8MB 이상으로 둡니다.
+   워커는 https나 `http://127.0.0.1`만 받습니다. EC2(http)에 붙일 때는 SSH 터널을 씁니다 (`docs/DEPLOY_EC2.md` 11번).
 
 참고
 - 결과에는 신호위반(RED_LIGHT) 후보만 옵니다. 신호 매핑이 없으면 `UNDETERMINED`(판단 보류)이고, 사건 0건이면 "검토 후보 없음"입니다.
