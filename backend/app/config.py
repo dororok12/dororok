@@ -1,6 +1,7 @@
 """설정은 전부 .env에서 읽는다. 코드에 값을 직접 쓰지 않는다."""
 from pathlib import Path
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -26,6 +27,19 @@ class Settings(BaseSettings):
     ffmpeg_path: str = "ffmpeg"            # PATH에 없으면 ffmpeg.exe 전체 경로
     ffprobe_path: str = "ffprobe"
 
+    # ===== 로그인(JWT) =====
+    # 토큰 서명용 비밀 값. 공백 없는 ASCII 32자 이상 랜덤 값 (비어 있거나 짧으면 서버가 안 켜짐). 코드·git에 올리지 않는다.
+    #   만들기: python -c "import secrets; print(secrets.token_urlsafe(48))"
+    # 이 값을 바꾸면 이미 발급된 로그인 토큰과 클립 서명 주소가 전부 무효가 된다.
+    jwt_secret: str = ""
+    jwt_expire_days: int = 7               # 로그인 유지 기간. 앱에 refresh 토큰이 없어 길게 둔다
+    # 앱(Capacitor 웹뷰)·웹 개발 서버가 부르는 주소 허용 목록. 쉼표로 구분
+    cors_origins: str = "https://localhost,http://localhost,capacitor://localhost,http://localhost:5173"
+    # 비밀번호 재설정 인증번호: 유효 시간(초)과 틀려도 되는 횟수
+    password_reset_expire_sec: int = 300
+    password_reset_max_attempts: int = 5
+    clip_url_ttl_sec: int = 3600           # 사건 clip_url 서명 주소의 유효 시간 (<video src>는 헤더를 못 보내서 주소에 서명을 넣는다)
+
     # 분석기 선택
     #   mock: 워커 없이 가짜 사건 1건을 만든다 (sample01 사건 JSON을 본뜬 것). 앱 연동·테스트용.
     #   real: 작업 큐에 넣고, GPU PC 워커(gpu_worker/review_worker.py)가 가져가 분석한 결과를 받는다.
@@ -37,6 +51,26 @@ class Settings(BaseSettings):
     dororok_worker_token: str = ""
     gpu_queue_db: Path | None = None       # 작업 큐 SQLite 파일. 비우면 storage/gpu_queue.db (uploads 밖이어야 함)
     gpu_poll_sec: float = 5.0              # 큐에서 완료·실패를 확인하는 간격(초)
+
+
+    @model_validator(mode="after")
+    def _check_secrets(self):
+        secret = self.jwt_secret
+        if len(secret) < 32 or not secret.isascii() or any(c.isspace() for c in secret):
+            raise ValueError("JWT_SECRET이 비었거나 짧음: 공백 없는 ASCII 32자 이상 랜덤 값을 .env에 넣으세요 "
+                             "(만들기: python -c \"import secrets; print(secrets.token_urlsafe(48))\")")
+        if self.jwt_expire_days < 1:
+            raise ValueError("JWT_EXPIRE_DAYS는 1 이상이어야 함")
+        return self
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip().rstrip("/") for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def dev_mode(self) -> bool:
+        """local/dev 환경이면 True. 테스트용 API(사건 직접 등록)는 이때만 열린다."""
+        return self.app_env.lower() in ("local", "dev")
 
 
 settings = Settings()

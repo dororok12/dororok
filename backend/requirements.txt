@@ -5,3 +5,5 @@ pymysql>=1.1
 cryptography>=42
 pydantic-settings>=2.4
 python-multipart>=0.0.9
+pwdlib[argon2]>=0.2
+PyJWT>=2.8

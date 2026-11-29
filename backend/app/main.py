@@ -2,14 +2,17 @@
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.requests import Request
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app import models  # noqa: F401  테이블 등록
 from app.config import chunks_root, clips_root, results_root, settings, uploads_root
 from app.db import Base, engine, get_db
-from app.routers import uploads, videos
+from app.routers import auth, uploads, videos
 from app.services import analysis_service, chunk_service
 
 
@@ -67,11 +70,48 @@ class UploadSizeLimit:
 
 app = FastAPI(
     title="블랙박스 교통법규 신고 도우미 API",
-    version="0.4.0",
+    version="0.5.0",
     lifespan=lifespan,
 )
 
 app.add_middleware(UploadSizeLimit)
+# 앱(Capacitor 웹뷰, https://localhost)이 부를 수 있게 허용. 가장 바깥에 두어 413 같은 오류 응답에도 CORS 머리글이 붙는다.
+# 토큰은 Authorization 머리글로 보내므로 쿠키(credentials)는 허용하지 않는다.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origin_list,
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Range"],
+    expose_headers=["Content-Range", "Accept-Ranges", "Content-Length", "Content-Disposition"],
+    max_age=600,
+)
+
+_AUTH_FIELD_MESSAGES = {
+    "email": "이메일 형식이 맞지 않아요.",
+    "name": "이름을 1~50자로 입력해 주세요.",
+    "code": "인증번호를 입력해 주세요.",
+}
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(request: Request, exc: RequestValidationError):
+    """/auth 요청의 입력 오류는 앱이 detail을 그대로 보여 주므로 한국어 한 문장으로 돌려준다. 다른 API는 FastAPI 기본 형식."""
+    if request.url.path.startswith(f"{settings.api_prefix}/auth"):
+        err = exc.errors()[0] if exc.errors() else {}
+        field = str(err.get("loc", ("",))[-1])
+        if field in ("password", "new_password"):
+            msg = "비밀번호는 8자 이상이어야 해요." if err.get("type") in ("string_too_short", "string_too_long") \
+                else "비밀번호를 입력해 주세요."
+            if err.get("type") == "string_too_long":
+                msg = "비밀번호가 너무 길어요. 128자 이하로 입력해 주세요."
+        else:
+            msg = _AUTH_FIELD_MESSAGES.get(field, "입력한 내용을 다시 확인해 주세요.")
+        return JSONResponse({"detail": msg}, status_code=422)
+    from fastapi.exception_handlers import request_validation_exception_handler
+    return await request_validation_exception_handler(request, exc)
+
+
+app.include_router(auth.router, prefix=settings.api_prefix)
 app.include_router(videos.router, prefix=settings.api_prefix)
 app.include_router(uploads.router, prefix=settings.api_prefix)
 
