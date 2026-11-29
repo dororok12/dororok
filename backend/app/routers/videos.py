@@ -1,25 +1,31 @@
 """영상 업로드·분석·상태 조회·사건 등록·클립 재생 API. 로직은 services/에 있다."""
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import get_db
-from app.models import Event, Video
+from app.deps import get_current_user, user_from_token
+from app.models import Event, User, Video
 from app.models.event import ClipStatus
 from app.models.video import VideoStatus
 from app.schemas.video import (LEGACY_TYPES, REASON_LABELS, STATUS_LABELS, TYPE_LABELS, EventDetailOut,
                                EventOut, EventsAdded, EventsIn, VideoOut)
+from app.security import sign_clip, verify_clip_sig
 from app.services import analysis_service, video_service
 
 router = APIRouter(tags=["videos"])
+_optional_bearer = HTTPBearer(auto_error=False)
 
 
-def _video_or_404(db: Session, video_id: str) -> Video:
-    """주소의 영상 ID는 서버 UUID 또는 팀 공통 영상 ID(external_id) 둘 다 받는다."""
-    video = db.get(Video, video_id.lower()) or db.query(Video).filter_by(external_id=video_id).first()
+def _video_or_404(db: Session, video_id: str, user: User) -> Video:
+    """주소의 영상 ID는 서버 UUID 또는 팀 공통 영상 ID(external_id) 둘 다 받는다. 내 영상만 찾고, 남의 영상은 404."""
+    video = db.get(Video, video_id.lower())
+    if video is None or video.user_id != user.id:
+        video = db.query(Video).filter_by(user_id=user.id, external_id=video_id).first()
     if video is None:
         raise HTTPException(404, f"영상 없음: {video_id}")
     return video
@@ -47,7 +53,7 @@ def _event_fields(e: Event) -> dict:
         "rationale": reason_label,
     }
     if e.clip_status == ClipStatus.DONE:
-        d["clip_url"] = f"{settings.public_base_url}{settings.api_prefix}/events/{e.id}/clip"
+        d["clip_url"] = f"{settings.public_base_url}{settings.api_prefix}/events/{e.id}/clip?sig={sign_clip(e.id)}"
         d["event_offset_in_clip_sec"] = round(e.start_sec - e.clip_start_sec, 3)
     return d
 
@@ -66,9 +72,10 @@ def upload_video(
     file: UploadFile = File(..., description="블랙박스 영상 (AI 분석은 mp4만)"),
     external_id: str | None = Form(None, description="팀 공통 영상 ID (예: sample01). 있으면 이 ID로도 조회 가능"),
     db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ):
     try:
-        video = video_service.save_upload(db, file, external_id)
+        video = video_service.save_upload(db, file, external_id, user.id)
     except video_service.UploadError as e:
         raise HTTPException(400, str(e))
     if settings.auto_analyze:
@@ -78,20 +85,21 @@ def upload_video(
 
 
 @router.get("/videos", response_model=list[VideoOut], summary="영상 목록")
-def list_videos(db: Session = Depends(get_db)):
-    return [_video_out(v) for v in db.query(Video).order_by(Video.created_at.desc()).all()]
+def list_videos(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """내가 올린 영상만 최신순으로."""
+    return [_video_out(v) for v in db.query(Video).filter(Video.user_id == user.id).order_by(Video.created_at.desc()).all()]
 
 
 @router.get("/videos/{video_id}", response_model=VideoOut, summary="2. 영상 상태 조회")
-def get_video(video_id: str, db: Session = Depends(get_db)):
+def get_video(video_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """status: queued(분석 대기) → processing(분석·클립 생성 중) → done. 실패하면 failed + error."""
-    return _video_out(_video_or_404(db, video_id))
+    return _video_out(_video_or_404(db, video_id, user))
 
 
 @router.post("/videos/{video_id}/analyze", response_model=VideoOut, status_code=202, summary="분석 (다시) 시작")
-def analyze_video(video_id: str, db: Session = Depends(get_db)):
+def analyze_video(video_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """AUTO_ANALYZE=false일 때나 실패한 영상을 다시 돌릴 때 쓴다. 이미 있던 사건은 중복 저장되지 않는다."""
-    video = _video_or_404(db, video_id)
+    video = _video_or_404(db, video_id, user)
     if video.status in VideoStatus.BUSY:
         raise HTTPException(409, f"이미 분석 중 (status={video.status})")
     analysis_service.enqueue(db, video)
@@ -101,12 +109,12 @@ def analyze_video(video_id: str, db: Session = Depends(get_db)):
 
 @router.post("/videos/{video_id}/clips", response_model=VideoOut, status_code=202,
              summary="클립만 다시 만들기 (AI 재분석 없음)")
-def remake_clips(video_id: str, db: Session = Depends(get_db)):
+def remake_clips(video_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """이미 저장된 사건으로 클립만 만든다. 아직 안 만든(pending) 클립과 실패한(failed) 클립이 대상.
 
     AI 분석이 끝났는데 클립 단계에서 멈췄거나 실패했을 때 쓴다. 분석 중(queued/processing)이면 409.
     """
-    video = _video_or_404(db, video_id)
+    video = _video_or_404(db, video_id, user)
     if video.status in VideoStatus.BUSY:
         raise HTTPException(409, f"작업 중 (status={video.status}). 끝난 뒤 다시 시도")
     if not video.events:
@@ -117,8 +125,8 @@ def remake_clips(video_id: str, db: Session = Depends(get_db)):
 
 
 @router.delete("/videos/{video_id}", status_code=204, summary="영상과 클립 삭제")
-def delete_video(video_id: str, db: Session = Depends(get_db)):
-    video = _video_or_404(db, video_id)
+def delete_video(video_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    video = _video_or_404(db, video_id, user)
     if video.status in VideoStatus.BUSY:
         raise HTTPException(409, "분석 중에는 지울 수 없음. 끝난 뒤 다시 시도")
     video_service.delete_video(db, video)
@@ -126,13 +134,15 @@ def delete_video(video_id: str, db: Session = Depends(get_db)):
 
 @router.post("/videos/{video_id}/events", response_model=EventsAdded, status_code=202,
              summary="3. 사건 직접 등록 (테스트용) → 클립 생성")
-def add_events(video_id: str, body: EventsIn, db: Session = Depends(get_db)):
+def add_events(video_id: str, body: EventsIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """AI 워커 사건 JSON(linked_events.jsonl 한 줄과 같은 형식)을 그대로 넣는다.
 
     보통은 업로드 후 자동 분석이 사건을 저장하므로 앱에서는 쓰지 않는다.
     같은 사건(scene_id+track_id+kind+frame_range)은 다시 넣어도 건너뛴다.
     """
-    video = _video_or_404(db, video_id)
+    if not settings.dev_mode:  # 가짜 사건을 넣을 수 있어 운영(prod)에서는 막는다
+        raise HTTPException(403, "이 서버에서는 쓸 수 없는 기능이에요. (개발용 서버에서만 가능)")
+    video = _video_or_404(db, video_id, user)
     if video.status == VideoStatus.FAILED and video.duration_sec is None:
         raise HTTPException(409, f"읽을 수 없는 영상이라 사건을 붙일 수 없음: {video.error}")
     if video.status in VideoStatus.BUSY:
@@ -153,23 +163,36 @@ def add_events(video_id: str, body: EventsIn, db: Session = Depends(get_db)):
 
 
 @router.get("/videos/{video_id}/events", response_model=list[EventOut], summary="4. 사건 목록")
-def list_events(video_id: str, db: Session = Depends(get_db)):
-    return [_event_out(e) for e in _video_or_404(db, video_id).events]
+def list_events(video_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    return [_event_out(e) for e in _video_or_404(db, video_id, user).events]
+
+
+def _my_event_or_404(db: Session, event_id: int, user: User) -> Event:
+    ev = db.get(Event, event_id)
+    if ev is None or ev.video.user_id != user.id:
+        raise HTTPException(404, f"사건 없음: {event_id}")
+    return ev
 
 
 @router.get("/events/{event_id}", response_model=EventDetailOut, summary="4. 사건 상세 (원본 JSON 포함)")
-def get_event(event_id: int, db: Session = Depends(get_db)):
-    ev = db.get(Event, event_id)
-    if ev is None:
-        raise HTTPException(404, f"사건 없음: {event_id}")
-    return EventDetailOut.model_validate(_event_dict(ev))
+def get_event(event_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    return EventDetailOut.model_validate(_event_dict(_my_event_or_404(db, event_id, user)))
 
 
 @router.get("/events/{event_id}/clip", summary="5. 사건 클립 재생(mp4)", response_class=FileResponse,
             responses={200: {"content": {"video/mp4": {}}}})
-def get_clip(event_id: int, db: Session = Depends(get_db)):
-    """ExoPlayer 등에서 바로 재생 가능 (Range 요청 지원)."""
+def get_clip(event_id: int, sig: str | None = Query(None, description="clip_url에 들어 있는 서명 (1시간 유효)"),
+             creds: HTTPAuthorizationCredentials | None = Depends(_optional_bearer),
+             db: Session = Depends(get_db)):
+    """`<video src>`처럼 머리글을 못 보내는 곳에서는 clip_url의 `?sig=`로, 코드에서는 주인의 Bearer 토큰으로 접근한다.
+    Range 요청 지원. 서명이 틀리거나 만료되면 401, 남의 사건이면 404."""
     ev = db.get(Event, event_id)
+    if creds is not None and creds.credentials:
+        user = user_from_token(db, creds.credentials)  # 토큰이 틀리면 401
+        if ev is None or ev.video.user_id != user.id:
+            raise HTTPException(404, "클립이 아직 없거나 생성에 실패함")
+    elif not verify_clip_sig(event_id, sig):
+        raise HTTPException(401, "클립 주소가 만료됐거나 올바르지 않아요. 사건 목록을 다시 불러와 주세요.")
     if ev is None or ev.clip_status != ClipStatus.DONE or not ev.clip_path or not Path(ev.clip_path).exists():
         raise HTTPException(404, "클립이 아직 없거나 생성에 실패함")
     return FileResponse(ev.clip_path, media_type="video/mp4", filename=f"event_{ev.id}.mp4")

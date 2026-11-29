@@ -2,7 +2,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import BigInteger, DateTime, Double, Integer, String, Text, func
+from sqlalchemy import BigInteger, DateTime, Double, ForeignKey, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -24,10 +24,14 @@ def new_video_id() -> str:
 
 class Video(Base):
     __tablename__ = "videos"
+    # 팀 공통 영상 ID는 회원마다 따로 쓴다 (다른 사람이 같은 이름을 써도 충돌하지 않음)
+    __table_args__ = (UniqueConstraint("user_id", "external_id", name="uq_video_user_external"),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_video_id)
-    # 팀 공통 영상 ID (정답표·AI 워커 샘플의 video_id, 예: sample01). 없어도 된다.
-    external_id: Mapped[str | None] = mapped_column(String(64), unique=True, index=True)
+    # 영상 주인. 로그인 도입 전에 올린 옛 영상은 null이라 누구에게도 보이지 않는다.
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # 팀 공통 영상 ID (정답표·AI 워커 샘플의 video_id, 예: sample01). 없어도 된다. 같은 회원 안에서만 유일.
+    external_id: Mapped[str | None] = mapped_column(String(64), index=True)
     original_filename: Mapped[str] = mapped_column(String(255))
     stored_path: Mapped[str] = mapped_column(String(512))   # storage/uploads/<id>/source.mp4
     size_bytes: Mapped[int] = mapped_column(BigInteger)  # 2GB 넘는 파일도 담도록 BigInteger

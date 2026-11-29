@@ -150,6 +150,17 @@ API_PREFIX=/api/v1
 # RDS MySQL. 비밀번호에 @ : / ? # % 같은 특수문자가 있으면 URL 인코딩 (예: @ → %40)
 DATABASE_URL=mysql+pymysql://dororok:<DB비밀번호>@<RDS_엔드포인트>:3306/dororok?charset=utf8mb4
 
+# ===== 로그인 (필수) =====
+# JWT 서명 비밀 값. 공백 없는 ASCII 32자 이상. 비어 있으면 서버가 안 켜진다. 워커 토큰과 다른 값으로
+#   python3 -c "import secrets; print(secrets.token_urlsafe(48))"
+# 바꾸면 모두 로그아웃되고 받아 둔 클립 주소도 무효가 된다. 서버를 여러 대 쓰면 같은 값을 넣는다
+JWT_SECRET=<48자 이상 랜덤 값>
+JWT_EXPIRE_DAYS=7
+# 앱(Capacitor 웹뷰) 주소. 쉼표 구분. 배포 도메인에서 웹으로 열면 그 주소(https://...)도 추가
+CORS_ORIGINS=https://localhost,http://localhost,capacitor://localhost
+PASSWORD_RESET_EXPIRE_SEC=300
+PASSWORD_RESET_MAX_ATTEMPTS=5
+
 # 앱에 돌려줄 클립 주소 앞부분. EC2 퍼블릭 IP로 (끝에 / 없이)
 PUBLIC_BASE_URL=http://<EC2_IP>:8000
 
@@ -172,7 +183,7 @@ AUTO_ANALYZE=true
 DOROROK_WORKER_TOKEN=<32자 이상 랜덤 값>
 GPU_POLL_SEC=5
 ```
-`.env`에는 DB 비밀번호와 워커 토큰이 들어가므로 git에 올리거나 단톡방에 붙여 넣지 마세요. 토큰은 GPU 워커 담당에게만 따로 전달합니다.
+`.env`에는 DB 비밀번호, 워커 토큰, `JWT_SECRET`이 들어가므로 git에 올리거나 단톡방에 붙여 넣지 마세요. 토큰은 GPU 워커 담당에게만 따로 전달합니다.
 `.env`에 코드에 없는 설정 이름(예: 예전 `WORKER_DIR`)이 있으면 서버가 `Extra inputs are not permitted` 오류로 켜지지 않습니다.
 ```bash
 chmod 600 .env
@@ -265,18 +276,28 @@ journalctl -u dororok -n 100           # 최근 로그 100줄
 - `http://<EC2_IP>:8000/docs`에서 API 문서가 열리는지 확인
 
 ### 8-2. 업로드 → done → 클립 재생 (내 PC PowerShell, 짧은 mp4 하나 준비)
+API는 로그인이 필요합니다. 가장 쉬운 방법은 `backend/scripts/upload_test.py`입니다 (없는 이메일이면 자동 가입).
 ```powershell
+python scripts/upload_test.py C:\경로\test.mp4 --base-url http://<EC2_IP>:8000/api/v1 --email me@example.com --password <8자 이상>
+```
+손으로 확인하려면:
+```powershell
+# 0) 가입(처음 한 번) → 로그인 → access_token 복사
+curl.exe -H "Content-Type: application/json" -d '{\"name\":\"me\",\"email\":\"me@example.com\",\"password\":\"password123\"}' http://<EC2_IP>:8000/api/v1/auth/signup
+curl.exe -H "Content-Type: application/json" -d '{\"email\":\"me@example.com\",\"password\":\"password123\"}' http://<EC2_IP>:8000/api/v1/auth/login
+$H = "Authorization: Bearer <access_token>"
+
 # 1) 업로드 → 응답의 id 복사
-curl.exe -F "file=@C:\경로\test.mp4" http://<EC2_IP>:8000/api/v1/videos
+curl.exe -H $H -F "file=@C:\경로\test.mp4" http://<EC2_IP>:8000/api/v1/videos
 
 # 2) 상태 조회: queued → processing → done
 #    mock이면 수십 초 이내. real이면 GPU 워커가 켜져 있어야 하고 1분 영상에 2~3분
-curl.exe http://<EC2_IP>:8000/api/v1/videos/<id>
+curl.exe -H $H http://<EC2_IP>:8000/api/v1/videos/<id>
 
 # 3) 사건 목록 → clip_status가 done이고 clip_url이 http://<EC2_IP>:8000/... 인지 확인
-curl.exe http://<EC2_IP>:8000/api/v1/videos/<id>/events
+curl.exe -H $H http://<EC2_IP>:8000/api/v1/videos/<id>/events
 ```
-4) `clip_url`을 브라우저에 붙여 넣어 재생되는지 확인합니다. 그다음 앱에 서버 주소를 `http://<EC2_IP>:8000`으로 넣고 같은 흐름을 확인합니다.
+4) `clip_url`(`?sig=` 포함, 1시간 유효)을 브라우저에 붙여 넣어 재생되는지 확인합니다. 그다음 앱에 서버 주소를 `http://<EC2_IP>:8000`으로 넣고 같은 흐름을 확인합니다.
    - 앱은 http 주소이므로 Android `network_security_config`에서 이 IP(또는 개발용 cleartext)를 허용해야 합니다.
 5) 큰 파일은 조각 업로드(`/api/v1/uploads`, docs/API.md 1-B)로 한 번 시험합니다.
 
@@ -305,7 +326,7 @@ curl.exe http://<EC2_IP>:8000/api/v1/videos/<id>/events
   ```
 - 테스트 영상 지우기 (원본, 클립, 결과가 같이 지워짐):
   ```bash
-  curl -X DELETE http://localhost:8000/api/v1/videos/<id>
+  curl -X DELETE -H "Authorization: Bearer <access_token>" http://localhost:8000/api/v1/videos/<id>
   ```
 - 그 밖의 정리:
   ```bash
@@ -366,3 +387,17 @@ $env:DOROROK_WORKER_TOKEN="<EC2 .env와 같은 값>"
 - 터널이나 워커 창 중 하나라도 닫히면 분석이 멈춥니다. 그동안 올라온 영상은 EC2 큐에서 `queued`로 기다립니다.
 - 터널과 워커를 다시 켜면 기다리던 영상부터 이어서 처리합니다. 분석 도중에 끊긴 작업은 약 2분(작업 임대 시간) 뒤 다시 대기열로 돌아갑니다.
 - 워커가 `Server unavailable`을 계속 출력하면 터널 창(①)부터 확인하세요.
+
+---
+
+## 12. 로그인 도입(0.5.0) 업데이트 절차
+
+이미 돌고 있는 서버(RDS에 `videos` 데이터가 있는 경우)를 올릴 때:
+
+1. 코드 받기, `pip install -r requirements.txt` (새 패키지: `pwdlib[argon2]`, `PyJWT`)
+2. `.env`에 `JWT_SECRET`(필수)과 `CORS_ORIGINS` 추가 (5번 항목 참고). **`JWT_SECRET`이 없으면 서버가 켜지지 않습니다.**
+3. `sudo systemctl restart dororok` → `users`, `password_resets` 테이블이 자동으로 생깁니다.
+4. RDS에 `backend/migrations/001_add_user_id.sql`을 실행해 `videos`·`chunk_uploads`에 `user_id`를 추가하고 `external_id` 유일 제약을 바꿉니다. (기존 영상은 주인이 없어 앱에 안 보입니다. 파일 끝의 `UPDATE` 예시로 한 회원에게 넘길 수 있습니다.)
+   - 아직 지워도 되는 데이터뿐이면 테이블을 지우고 서버를 다시 켜서 새로 만들어도 됩니다.
+5. 비밀번호 재설정 인증번호는 아직 메일이 아니라 **서버 로그**(`journalctl -u dororok | grep 인증번호`)에 찍힙니다. 운영에서 메일을 보내려면 `app/services/auth_service.py`의 `send_reset_code`를 SMTP로 바꿔야 합니다.
+6. 앱이 http가 아닌 `https://localhost`(Capacitor)에서 서버를 부르므로 `CORS_ORIGINS`에 그 주소가 있어야 합니다.

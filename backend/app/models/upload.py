@@ -1,7 +1,7 @@
 """조각(청크) 업로드 진행 상황. 완료되면 같은 id로 videos 행이 생긴다."""
 from datetime import datetime
 
-from sqlalchemy import BigInteger, DateTime, Integer, String, func
+from sqlalchemy import BigInteger, DateTime, ForeignKey, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -20,6 +20,7 @@ class ChunkUpload(Base):
 
     # 완료되면 이 값이 그대로 영상 UUID가 된다.
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_video_id)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     external_id: Mapped[str | None] = mapped_column(String(64), index=True)
     filename: Mapped[str] = mapped_column(String(255))
     total_size: Mapped[int] = mapped_column(BigInteger)

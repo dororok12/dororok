@@ -1,7 +1,10 @@
-# 백엔드 API 안내 (앱 연동용) · 0.4.0
+# 백엔드 API 안내 (앱 연동용) · 0.5.0
 
 서버를 띄운 뒤 **http://<서버주소>:8000/docs** 에서 모든 API를 직접 눌러볼 수 있습니다.
 모든 주소 앞에 `/api/v1`이 붙습니다.
+
+> ## 🔐 0.5.0: 로그인이 필수가 됐습니다 → 아래 "0. 로그인" 먼저 읽기
+> `/videos`, `/uploads`, `/events`는 `Authorization: Bearer <토큰>`이 없으면 `401`. 상세·앱에서 바꿀 것은 "0. 로그인" 참고.
 
 > ## ⚠️ 0.2.0 → 0.4.0 앱 영향 요약
 >
@@ -23,6 +26,7 @@
 
 ## 흐름
 
+0. 회원가입 → 로그인 → `access_token` (이후 모든 요청에 Bearer)
 1. 영상 업로드 → `id` 받기. 응답의 `status`는 `queued`(분석 대기)
    - 작은 파일: `POST /videos` 한 번에 (1번)
    - 큰 파일·모바일 데이터: 조각 업로드 (1-B번). 끊겨도 이어 올릴 수 있음
@@ -35,6 +39,44 @@
 - `mock`: 진짜 분석 없이 **가짜 사건 1건**(sample01을 본뜬 것)이 몇 초 만에 생깁니다. 앱 화면 개발용.
   사건 시각은 16.57초(영상이 그보다 짧으면 영상 가운데)이고, `review_notes`는 `null`, 상세의 `raw`에 `"mock": true`가 붙습니다.
 - `real`: GPU 워커가 실제로 분석합니다. 1분 영상에 2~3분 정도 걸리고, 사건이 0건일 수도 있습니다.
+
+## 0. 로그인 (인증) 🆕 0.5.0
+
+**`/auth/*`를 뺀 모든 API(`/videos`, `/uploads`, `/events`)는 로그인해야 쓸 수 있습니다.** 로그인 응답의 `access_token`을 모든 요청에 붙입니다.
+```
+Authorization: Bearer <access_token>
+```
+- 토큰은 7일 유효(`expires_in`=604800초). refresh 토큰은 없으므로 **401을 받으면 저장한 토큰을 지우고 로그인 화면으로** 보냅니다.
+- 내 영상·업로드·사건만 보입니다. **남의 영상 ID·사건 ID는 404**입니다 (있는지조차 알 수 없음). `external_id`도 회원마다 따로라서 다른 사람과 같은 이름을 써도 됩니다.
+- 모든 `detail`은 화면에 그대로 보여 줄 수 있는 **한국어 문장**입니다. (`/auth/*`의 입력 형식 오류 422도 문자열 한 문장입니다. 그 밖의 API의 422는 예전처럼 목록입니다.)
+- GPU 워커용 `/gpu/*`는 로그인과 무관하게 `DOROROK_WORKER_TOKEN`으로만 인증합니다. 앱은 쓰지 않습니다.
+
+| 주소 | 설명 |
+|---|---|
+| `POST /auth/signup` | `{name, email, password}` → `201` `{user_id, name, email, created_at}`. 비밀번호 8자 이상. 이미 가입된 이메일 `409`. 이메일은 소문자로 저장(대소문자 무시) |
+| `POST /auth/login` | `{email, password}` → `{access_token, token_type:"bearer", expires_in, user:{user_id,name,email,created_at}}`. 틀리면 `401` `{"detail":"이메일 또는 비밀번호가 맞지 않아요."}` (이메일이 없는지 비밀번호가 틀렸는지 구분하지 않음) |
+| `GET /auth/me` | Bearer → 내 정보 `{user_id,name,email,created_at}` |
+| `POST /auth/password-reset/request` | `{email}` → `{expires_in: 300}`. **가입 여부와 상관없이 항상 같은 응답.** 가입된 이메일이면 6자리 인증번호를 만든다 (30초 안 재요청은 무시). *현재는 메일 발송이 없어 서버 로그에 `[auth] 비밀번호 재설정 인증번호 ...`로 찍힌다* |
+| `POST /auth/password-reset/verify` | `{email, code}` → `{verified:true}`. 틀림·만료·없는 이메일은 모두 `400` 같은 문구. 5번 틀리면 그 번호는 잠김(다시 요청). 번호는 소모되지 않음 |
+| `POST /auth/password-reset/confirm` | `{email, code, new_password}` → `{message}`. 번호는 1회용. 성공하면 새 비밀번호로 로그인 |
+
+### 클립 주소는 서명이 들어 있습니다
+`<video src>`나 다운로드 링크는 `Authorization` 머리글을 보낼 수 없어서, 사건의 `clip_url`에는 **1시간짜리 서명**이 붙어 나옵니다.
+```
+http://<서버>/api/v1/events/12/clip?sig=1795951614.0b4f3d...
+```
+- `clip_url`을 **그대로** `<video src>`·다운로드에 쓰면 됩니다. 로그인 머리글이 필요 없습니다.
+- 1시간이 지나면 `401`(`"클립 주소가 만료됐거나..."`) → 사건 목록을 다시 불러와 새 `clip_url`을 받습니다. **`clip_url`을 저장해 두지 말고** 화면을 열 때마다 사건 목록에서 받으세요.
+- 코드에서는 주인의 Bearer 토큰으로도 `/events/{id}/clip`을 열 수 있습니다 (남의 사건이면 404).
+- `POST /videos/{id}/events`(사건 직접 등록, 테스트용)는 `APP_ENV`가 `local`/`dev`일 때만 열립니다. 운영(`prod`)에서는 `403`.
+
+### 앱에서 바꿀 것
+- 모든 요청(clip_url 제외)에 Bearer 머리글 + **401이면 자동 로그아웃**
+- 영상 목록은 `GET /videos` 사용 (내 영상만 내려옴)
+- 업로드 최대 크기를 4GB → **200MB**로 (`MAX_UPLOAD_MB`, 초과 시 413)
+- 오류 문구는 서버의 `detail`을 그대로 보여 주므로, 앱에서 코드별로 따로 만든 메시지는 정리
+
+---
 
 ## 1. 영상 업로드
 
@@ -297,9 +339,9 @@ val req = Request.Builder().url("$base/api/v1/uploads/$uploadId/chunks/$index").
 
 AI 분석에 걸린 전체 시간은 영상 응답(1·2번)의 `analysis_ms`에 있습니다.
 
-## 5. 클립 재생 (변경 없음)
+## 5. 클립 재생
 
-`GET /api/v1/events/{event_id}/clip` → `video/mp4` (H.264/AAC). Range 요청을 지원해서 ExoPlayer에 URL을 그대로 넣으면 됩니다.
+`GET /api/v1/events/{event_id}/clip?sig=...` → `video/mp4` (H.264/AAC). Range 요청을 지원해서 사건의 `clip_url`을 플레이어에 그대로 넣으면 됩니다. `clip_url`의 `sig`는 1시간 유효 (자세히는 "0. 로그인").
 
 ## 휴대폰에서 접속할 때
 

@@ -45,3 +45,29 @@ def make_user(client):
         return {"Authorization": f"Bearer {body['access_token']}"}, body["user"], password
 
     return make
+
+
+@pytest.fixture(scope="session")
+def sample_mp4() -> bytes:
+    """ffmpeg로 만든 3초짜리 작은 mp4. ffmpeg가 없으면 영상이 필요한 테스트를 건너뛴다."""
+    import shutil
+    import subprocess
+    if not (shutil.which(settings.ffmpeg_path) and shutil.which(settings.ffprobe_path)):
+        pytest.skip("ffmpeg/ffprobe가 없어 영상 테스트를 건너뜀")
+    path = _TMP / "sample.mp4"
+    subprocess.run([settings.ffmpeg_path, "-y", "-f", "lavfi", "-i", "testsrc=duration=3:size=160x120:rate=10",
+                    "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(path)],
+                   check=True, capture_output=True)
+    return path.read_bytes()
+
+
+def wait_done(client, headers, video_id, timeout=60):
+    """영상 status가 done/failed가 될 때까지 기다린다."""
+    import time
+    end = time.time() + timeout
+    while time.time() < end:
+        v = client.get(f"{API}/videos/{video_id}", headers=headers).json()
+        if v["status"] in ("done", "failed"):
+            return v
+        time.sleep(0.3)
+    raise AssertionError(f"분석이 끝나지 않음: {v}")

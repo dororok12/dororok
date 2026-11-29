@@ -30,11 +30,11 @@ def clips_dir(video_id: str) -> Path:
     return clips_root() / video_id
 
 
-def save_upload(db: Session, file: UploadFile, external_id: str | None) -> Video:
+def save_upload(db: Session, file: UploadFile, external_id: str | None, user_id: int) -> Video:
     ext = Path(file.filename or "").suffix.lower()
     if ext not in ALLOWED_EXT:
         raise UploadError(f"지원하지 않는 형식: {ext or '(확장자 없음)'} (허용: {', '.join(sorted(ALLOWED_EXT))})")
-    if external_id and db.query(Video).filter_by(external_id=external_id).first():
+    if external_id and db.query(Video).filter_by(user_id=user_id, external_id=external_id).first():
         raise UploadError(f"이미 등록된 영상 ID: {external_id}")
 
     video_id = new_video_id()
@@ -54,11 +54,11 @@ def save_upload(db: Session, file: UploadFile, external_id: str | None) -> Video
     except Exception:
         shutil.rmtree(folder, ignore_errors=True)
         raise
-    return finalize(db, video_id, part, ext, file.filename, size, external_id)
+    return finalize(db, video_id, part, ext, file.filename, size, external_id, user_id)
 
 
 def finalize(db: Session, video_id: str, part: Path, ext: str, filename: str, size: int,
-             external_id: str | None) -> Video:
+             external_id: str | None, user_id: int) -> Video:
     """다 받은 임시 파일(part)을 검사하고 source<ext>로 확정한 뒤 videos 행을 만든다.
 
     한 번에 올리기(POST /videos)와 조각 업로드 완료(POST /uploads/{id}/complete)가 같이 쓴다.
@@ -77,7 +77,7 @@ def finalize(db: Session, video_id: str, part: Path, ext: str, filename: str, si
         raise
 
     video = Video(id=video_id, original_filename=filename, stored_path=str(final),
-                  size_bytes=size, duration_sec=duration, external_id=external_id)
+                  size_bytes=size, duration_sec=duration, external_id=external_id, user_id=user_id)
     db.add(video)
     db.commit()
     db.refresh(video)

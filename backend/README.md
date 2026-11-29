@@ -66,6 +66,7 @@ storage/         (git 제외)
    docker compose up -d
    ```
    예전 `storage/videos`, `storage/clips` 폴더도 지워도 됩니다.
+   **0.5.0(로그인 도입)에서 올라온 경우**: 개발용 DB는 위처럼 지우고 다시 띄우는 게 가장 쉽습니다. 지우기 싫으면 서버를 한 번 켠 뒤 `migrations/001_add_user_id.sql`을 실행합니다. `.env`에 `JWT_SECRET`(32자 이상, `.env.example` 참고)을 꼭 넣어야 서버가 켜집니다.
 2. 가상환경과 패키지 (서버는 **프로젝트 루트의 `.venv` 하나**만 씁니다. GPU 워커는 `gpu_worker/.venv`를 따로 씁니다)
    ```
    cd <프로젝트 폴더>          (backend 폴더의 한 단계 위)
@@ -139,3 +140,12 @@ GPU 워커가 /gpu/jobs/claim 으로 가져가 원본을 내려받음 → status
 앱 연동 방법과 예시 응답은 [docs/API.md](../docs/API.md)에 있습니다.
 
 macOS/Linux는 2번에서 `source .venv/bin/activate`, 3번에서 `cp`를 사용.
+
+## 테스트
+
+```
+python -m pip install -r requirements-dev.txt
+python -m pytest -q
+```
+임시 SQLite DB와 mock 분석기로 돌아서 `.env`·MariaDB는 건드리지 않습니다. 클립 테스트에는 ffmpeg가 필요합니다 (없으면 건너뜀).
+영상 처리를 앱 없이 시험하려면 `python scripts/upload_test.py <영상.mp4> --email <이메일> --password <비밀번호>` (없는 이메일이면 자동 가입).

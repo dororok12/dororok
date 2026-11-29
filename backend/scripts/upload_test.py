@@ -1,9 +1,11 @@
 """조각(청크) 업로드 전체 흐름 테스트.
 
-    python scripts/upload_test.py <영상.mp4> --base-url http://<서버IP>:8000/api/v1
+    python scripts/upload_test.py <영상.mp4> --email me@example.com --password <비밀번호> --base-url http://<서버IP>:8000/api/v1
     python scripts/upload_test.py <영상.mp4> --base-url ... --interrupt-at 2   # 2번째 조각 뒤 일부러 끊고 이어 올리기
 
 순서
+  0) POST /auth/login             → 로그인 (가입 안 된 이메일이면 POST /auth/signup 으로 가입한 뒤 로그인)
+     이후 모든 요청에 Authorization: Bearer <토큰> 이 붙는다 (앱 없이 시험할 수 있게)
   1) POST /uploads                → upload_id, chunk_size, total_chunks
   2) PUT  /uploads/{id}/chunks/{n} → 서버가 알려 준 chunk_size로 잘라 하나씩 전송
      (--interrupt-at N 이면 N개 보낸 뒤 멈추고, GET /uploads/{id} 의 missing 으로 나머지만 이어 올림)
@@ -28,6 +30,9 @@ except Exception:
     pass
 
 
+TOKEN: str | None = None  # 로그인 뒤 채워진다. 모든 call()에 Authorization 머리글로 붙는다
+
+
 def call(method: str, url: str, body: bytes | None = None, content_type: str | None = None,
          retries: int = 3, timeout: float = 120) -> dict:
     """HTTP 요청 후 JSON을 돌려준다. 네트워크 오류·5xx는 1초→2초→4초 쉬고 다시 시도한다."""
@@ -35,6 +40,8 @@ def call(method: str, url: str, body: bytes | None = None, content_type: str | N
         req = urllib.request.Request(url, data=body, method=method)
         if content_type:
             req.add_header("Content-Type", content_type)
+        if TOKEN:
+            req.add_header("Authorization", f"Bearer {TOKEN}")
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 raw = resp.read()
@@ -71,10 +78,40 @@ def check_clip(url: str) -> bool:
         return False
 
 
+def login(base: str, email: str, password: str, name: str) -> None:
+    """로그인해서 TOKEN을 채운다. 가입 안 된 이메일(401)이면 가입한 뒤 다시 로그인한다."""
+    global TOKEN
+    body = json.dumps({"email": email, "password": password}).encode()
+    url = f"{base}/auth/login"
+    for attempt in range(2):
+        req = urllib.request.Request(url, data=body, method="POST", headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                data = json.loads(resp.read())
+            TOKEN = data["access_token"]
+            print(f"  로그인 성공: {data['user']['email']} (user_id={data['user']['user_id']}, 토큰 유효 {data['expires_in'] // 86400}일)")
+            return
+        except urllib.error.HTTPError as e:
+            detail = e.read().decode("utf-8", "replace")
+            if e.code != 401 or attempt:
+                raise SystemExit(f"\n[실패] 로그인 {e.code} {detail}")
+        print("  로그인 실패 → 처음 쓰는 이메일로 보고 가입합니다")
+        sign = urllib.request.Request(f"{base}/auth/signup", method="POST", headers={"Content-Type": "application/json"},
+                                      data=json.dumps({"name": name, "email": email, "password": password}).encode())
+        try:
+            urllib.request.urlopen(sign, timeout=30).read()
+        except urllib.error.HTTPError as e:
+            raise SystemExit(f"\n[실패] 가입 {e.code} {e.read().decode('utf-8', 'replace')}"
+                             "  (이미 가입된 이메일이면 비밀번호가 틀린 것입니다)")
+
+
 def main():
     p = argparse.ArgumentParser(description="조각 업로드 → 분석 → 클립까지 한 번에 시험")
     p.add_argument("video", type=Path, help="올릴 mp4 파일")
     p.add_argument("--base-url", default="http://localhost:8000/api/v1", help="예: http://1.2.3.4:8000/api/v1")
+    p.add_argument("--email", required=True, help="로그인 이메일 (없으면 자동 가입)")
+    p.add_argument("--password", required=True, help="비밀번호 (가입할 땐 8자 이상)")
+    p.add_argument("--name", default="업로드테스트", help="가입할 때 쓸 이름")
     p.add_argument("--external-id", default=None, help="팀 공통 영상 ID (선택)")
     p.add_argument("--interrupt-at", type=int, default=None,
                    help="N개 조각을 보낸 뒤 일부러 멈추고 이어 올리기를 시연")
@@ -91,6 +128,9 @@ def main():
     health_url = base.rsplit("/api/", 1)[0] + "/health"
     print(f"서버 확인: {health_url}")
     print(f"  {call('GET', health_url)}")
+
+    print("\n[0] 로그인")
+    login(base, a.email, a.password, a.name)
 
     # 1) 시작
     body = {"filename": path.name, "total_size": total}

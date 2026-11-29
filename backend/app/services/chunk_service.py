@@ -62,9 +62,10 @@ def received(up: ChunkUpload) -> list[int]:
     return out
 
 
-def get(db: Session, upload_id: str) -> ChunkUpload:
+def get(db: Session, upload_id: str, user_id: int) -> ChunkUpload:
+    """내 업로드만 찾는다. 남의 업로드는 없는 것과 똑같이 UploadNotFound."""
     up = db.get(ChunkUpload, upload_id.lower())
-    if up is None:
+    if up is None or up.user_id != user_id:
         raise UploadNotFound(upload_id)
     return up
 
@@ -75,22 +76,22 @@ def expires_at(up: ChunkUpload) -> datetime:
 
 # ---------- 1) 시작 ----------
 
-def start(db: Session, filename: str, total_size: int, external_id: str | None) -> ChunkUpload:
+def start(db: Session, filename: str, total_size: int, external_id: str | None, user_id: int) -> ChunkUpload:
     if Path(filename).suffix.lower() != MP4_EXT:
         raise UploadError("조각 업로드는 mp4만 받습니다")
     limit = settings.max_upload_mb * 1024 * 1024
     if not 0 < total_size <= limit:
         raise UploadError(f"total_size가 0이거나 너무 큼 (최대 {settings.max_upload_mb}MB)")
     if external_id:
-        if db.query(Video).filter_by(external_id=external_id).first():
+        if db.query(Video).filter_by(user_id=user_id, external_id=external_id).first():
             raise UploadError(f"이미 등록된 영상 ID: {external_id}")
-        busy = db.query(ChunkUpload).filter(ChunkUpload.external_id == external_id,
+        busy = db.query(ChunkUpload).filter(ChunkUpload.user_id == user_id, ChunkUpload.external_id == external_id,
                                             ChunkUpload.status.in_([UploadStatus.UPLOADING, UploadStatus.COMPLETING]))
         if busy.first():
             raise UploadError(f"같은 영상 ID로 이미 진행 중인 업로드가 있음: {external_id}")
     size = chunk_bytes()
     up = ChunkUpload(filename=filename, total_size=total_size, chunk_size=size,
-                     total_chunks=(total_size + size - 1) // size, external_id=external_id,
+                     total_chunks=(total_size + size - 1) // size, external_id=external_id, user_id=user_id,
                      last_activity_at=datetime.now())
     db.add(up)
     db.commit()
@@ -122,9 +123,9 @@ def put_chunk(db: Session, up: ChunkUpload, index: int, data: bytes) -> None:
 
 # ---------- 3) 완료 ----------
 
-def complete(db: Session, upload_id: str) -> Video:
+def complete(db: Session, upload_id: str, user_id: int) -> Video:
     """조각을 합쳐 영상으로 확정한다. 이미 완료된 업로드면 만들어진 영상을 그대로 돌려준다."""
-    up = get(db, upload_id)
+    up = get(db, upload_id, user_id)
     if up.status == UploadStatus.COMPLETED:
         video = db.get(Video, up.id)
         if video is not None:
@@ -135,7 +136,7 @@ def complete(db: Session, upload_id: str) -> Video:
     missing = sorted(set(range(up.total_chunks)) - set(received(up)))
     if missing:
         raise UploadError(f"빠진 조각이 있음: {_short(missing)}")
-    if up.external_id and db.query(Video).filter_by(external_id=up.external_id).first():
+    if up.external_id and db.query(Video).filter_by(user_id=up.user_id, external_id=up.external_id).first():
         raise UploadError(f"이미 등록된 영상 ID: {up.external_id}")
 
     # 동시에 완료 요청이 두 번 와도 한 번만 합치도록, uploading → completing 을 DB에서 한 번에 바꾼다.
@@ -157,7 +158,7 @@ def complete(db: Session, upload_id: str) -> Video:
                     shutil.copyfileobj(src, out, 1024 * 1024)
         if part.stat().st_size != up.total_size:
             raise UploadError("합친 파일 크기가 total_size와 다름")
-        video = video_service.finalize(db, up.id, part, MP4_EXT, up.filename, up.total_size, up.external_id)
+        video = video_service.finalize(db, up.id, part, MP4_EXT, up.filename, up.total_size, up.external_id, up.user_id)
     except UploadError as e:
         shutil.rmtree(video_service.upload_dir(up.id), ignore_errors=True)
         up.status, up.error = UploadStatus.FAILED, str(e)[:255]
