@@ -14,6 +14,7 @@ os.environ.update({
     "CHUNK_SIZE_MB": "1",
     "DOROROK_WORKER_TOKEN": "",
     "PUBLIC_BASE_URL": "http://testserver",
+    "CLIP_WAIT_POLL_SEC": "0.2",
 })
 
 import pytest  # noqa: E402

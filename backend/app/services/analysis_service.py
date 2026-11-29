@@ -12,13 +12,18 @@ ANALYZER=real 이면 작업 스레드는 분석하지 않고 GPU 작업 큐에 �
     queued(큐 대기) ─(GPU 워커가 가져감)→ processing ─(결과 도착: 사건 저장·클립)→ done
     큐에서 실패하면 failed (error에 워커 사유 코드: invalid_upload, analysis_failed 등)
 결과 확인은 poll_gpu()가 GPU_POLL_SEC마다 한다.
+
+클립은 사건 앞뒤 CLIP_PADDING_SEC(30초)씩. 영상 경계를 넘으면 같은 회원의 앞·뒤 1분 영상을 이어 붙여 자른다
+(services/clip_plan.py). 필요한 앞·뒤 영상이 아직 안 올라왔으면 그 사건 clip_status=waiting, 영상은 processing으로
+두고 기다린다. poll_waiting_clips()가 CLIP_WAIT_POLL_SEC마다 다시 확인해서, 영상이 올라오거나
+CLIP_WAIT_SEC가 지나면 (있는 영상만으로) 자른다.
 """
 import json
 import threading
 import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -31,7 +36,7 @@ from app.db import SessionLocal
 from app.models import Event, Video
 from app.models.event import ClipStatus
 from app.models.video import VideoStatus
-from app.services import media
+from app.services import clip_plan, media
 from app.services.video_service import clips_dir
 
 _executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="analysis")
@@ -39,6 +44,7 @@ _gpu_importing: set[str] = set()   # 결과 저장을 작업 스레드에 넘긴
 _gpu_lock = threading.Lock()
 # 분석 시간 재기용: 영상 ID → (큐에 넣은 시각, GPU 워커가 가져간 시각). 서버를 다시 켜면 비어서 그 영상은 시간 없음
 _gpu_started: dict[str, list[float | None]] = {}
+_clip_scheduled: set[str] = set()  # 기다리는 클립을 다시 자르러 작업 스레드에 넘긴 영상 (두 번 넘기지 않게)
 
 
 def _gpu_mode() -> bool:
@@ -86,7 +92,7 @@ def enqueue_clips(db: Session, video: Video, retry_failed: bool = False) -> int:
     for e in video.events:
         if retry_failed and e.clip_status == ClipStatus.FAILED:
             e.clip_status, e.clip_error = ClipStatus.PENDING, None
-    todo = sum(e.clip_status == ClipStatus.PENDING for e in video.events)
+    todo = sum(e.clip_status in (ClipStatus.PENDING, ClipStatus.WAITING) for e in video.events)
     video.status, video.error = VideoStatus.QUEUED, None
     db.commit()
     _submit(_clips_job, video.id)
@@ -299,30 +305,117 @@ def save_events(db: Session, video: Video, rows: list[dict], *, source: str,
 # ---------- 클립 ----------
 
 def make_clips(db: Session, video: Video) -> None:
-    """대기 중인 사건마다 [start_sec-30초, end_sec+30초] 클립을 만든다. 끝나면 영상은 done."""
+    """대기 중인 사건마다 [start_sec-30초, end_sec+30초] 클립을 만든다 (앞·뒤 영상까지 이어서).
+
+    앞·뒤 영상이 아직 없어 기다려야 하는 사건은 waiting으로 두고, 그런 사건이 있으면 영상은 processing에 머문다.
+    나머지가 다 끝나면 영상은 done.
+    """
     video.status = VideoStatus.PROCESSING
     db.commit()
-    pending = [e for e in video.events if e.clip_status == ClipStatus.PENDING]
-    for ev in pending:
+    todo = [e for e in video.events if e.clip_status in (ClipStatus.PENDING, ClipStatus.WAITING)]
+    waiting, newly_waiting = 0, 0
+    for ev in todo:
         t0 = time.perf_counter()
         try:
             if video.duration_sec is None:
                 raise media.MediaError("영상 길이를 알 수 없음")
-            start, end = media.clip_window(ev.start_sec, ev.end_sec, video.duration_sec, settings.clip_padding_sec)
-            if end <= start:
+            if ev.start_sec > video.duration_sec:
+                raise media.MediaError("사건 시각이 영상 길이를 벗어남")
+            p = clip_plan.plan_for(db, video, ev.start_sec, ev.end_sec)
+            was_waiting = ev.clip_status == ClipStatus.WAITING
+            if p.missing and _keep_waiting(db, video, ev, p):
+                waiting += 1
+                newly_waiting += not was_waiting
+                db.commit()
+                continue
+            if p.end <= p.start or not p.pieces:
                 raise media.MediaError("사건 시각이 영상 길이를 벗어남")
             dst = clips_dir(video.id) / f"event_{ev.id}.mp4"
-            print(f"[clips] {video.id} 사건 {ev.id}: {start:.1f}~{end:.1f}초 자르는 중")
-            media.cut_clip(Path(video.stored_path), dst, start, end)
-            ev.clip_path, ev.clip_start_sec, ev.clip_end_sec = str(dst), start, end
-            ev.clip_status, ev.clip_error = ClipStatus.DONE, None
+            names = " + ".join(f"{v.original_filename}[{s:.1f}~{e:.1f}]" for v, s, e in p.pieces)
+            print(f"[clips] {video.id} 사건 {ev.id}: {p.start:.1f}~{p.end:.1f}초 자르는 중 ({names})")
+            media.cut_pieces([(Path(v.stored_path), s, e) for v, s, e in p.pieces], dst)
+            ev.clip_path, ev.clip_start_sec, ev.clip_end_sec = str(dst), p.start, p.end
+            ev.clip_sources = [{"video_id": v.id, "from_sec": s, "to_sec": e} for v, s, e in p.pieces]
+            ev.clip_status, ev.clip_error, ev.clip_wait_until = ClipStatus.DONE, None, None
         except Exception as e:
             if not isinstance(e, media.MediaError):
                 print(f"[clips] {video.id} 사건 {ev.id} 예상 못 한 오류:\n{traceback.format_exc()}")
             ev.clip_status, ev.clip_error = ClipStatus.FAILED, str(e)[:500] or e.__class__.__name__
+            ev.clip_wait_until = None
         ev.processing_ms = int((time.perf_counter() - t0) * 1000)
         print(f"[clips] {video.id} 사건 {ev.id}: {ev.clip_status} ({ev.processing_ms}ms)"
               + (f" - {ev.clip_error}" if ev.clip_error else ""))
         db.commit()
+    if waiting:
+        if newly_waiting:
+            print(f"[clips] {video.id} 앞뒤 영상을 기다리는 클립 {waiting}건 (최대 {settings.clip_wait_sec:.0f}초)")
+        return  # processing 유지. poll_waiting_clips가 다시 부른다
     video.status, video.error = VideoStatus.DONE, None
     db.commit()
+
+
+def _keep_waiting(db: Session, video: Video, ev: Event, p: clip_plan.Plan) -> bool:
+    """앞·뒤 영상을 더 기다릴지. 처음이면 CLIP_WAIT_SEC 뒤를 마감으로 정한다."""
+    now = datetime.now()
+    if ev.clip_status != ClipStatus.WAITING or ev.clip_wait_until is None:
+        ev.clip_wait_until = now + timedelta(seconds=settings.clip_wait_sec)
+    ev.clip_status = ClipStatus.WAITING
+    if now < ev.clip_wait_until or clip_plan.neighbor_upload_in_progress(db, video, p):
+        return True
+    side = "앞" if p.missing_prev else "뒤"
+    print(f"[clips] {video.id} 사건 {ev.id}: {side} 영상을 기다리다 마감 → 있는 영상만으로 자름")
+    return False
+
+
+def poll_waiting_clips() -> None:
+    """waiting 클립이 있는 영상을 작업 스레드에 넘겨 다시 확인하게 한다 (CLIP_WAIT_POLL_SEC마다)."""
+    db = SessionLocal()
+    try:
+        ids = [vid for (vid,) in db.query(Event.video_id).filter(Event.clip_status == ClipStatus.WAITING)
+               .distinct().all()]
+    finally:
+        db.close()
+    for vid in ids:
+        with _gpu_lock:
+            if vid in _clip_scheduled:
+                continue
+            _clip_scheduled.add(vid)
+        _submit(_waiting_clips_job, vid)
+
+
+def _waiting_clips_job(video_id: str) -> None:
+    try:
+        db = SessionLocal()
+        try:
+            video = db.get(Video, video_id)
+            # 기다리는 동안 다시 분석을 요청한 경우 등은 그쪽 작업이 클립을 만든다
+            if video is not None and video.status == VideoStatus.PROCESSING:
+                make_clips(db, video)
+        finally:
+            db.close()
+    finally:
+        with _gpu_lock:
+            _clip_scheduled.discard(video_id)
+
+
+def clip_dependents_busy(db: Session, video: Video) -> bool:
+    """이 영상을 재료로 클립을 만들 앞·뒤 영상이 아직 클립 작업 중인가 (그동안 원본을 지우면 안 됨)."""
+    for v in clip_plan.dependents(db, video):
+        if any(e.clip_status in (ClipStatus.PENDING, ClipStatus.WAITING) for e in v.events) \
+                and v.status in VideoStatus.BUSY:
+            return True
+    return False
+
+
+def start_clip_wait_loop() -> threading.Event:
+    stop = threading.Event()
+
+    def loop():
+        while not stop.wait(settings.clip_wait_poll_sec):
+            try:
+                poll_waiting_clips()
+            except Exception as e:
+                print(f"[clips] 기다리는 클립 확인 실패: {e.__class__.__name__}: {e}")
+
+    threading.Thread(target=loop, name="clip-wait", daemon=True).start()
+    return stop

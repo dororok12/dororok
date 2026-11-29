@@ -1,4 +1,6 @@
-"""ffprobe/ffmpeg 호출. 영상 길이 읽기와 구간 자르기."""
+"""ffprobe/ffmpeg 호출. 영상 길이 읽기와 구간 자르기(여러 영상을 이어 자르기 포함)."""
+import json
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -29,27 +31,26 @@ def probe_duration(path: Path) -> float:
         raise MediaError(f"ffprobe 실행 실패: {e}") from e
 
 
-def clip_window(start_sec: float, end_sec: float, duration: float, padding: float) -> tuple[float, float]:
-    """사건(start_sec~end_sec) 앞뒤 padding초. 영상 시작·끝에 걸리면 실제 남은 구간만."""
-    start = max(0.0, start_sec - padding)
-    end = min(duration, max(start_sec, end_sec) + padding)
-    return round(start, 3), round(end, 3)
+def probe_streams(path: Path) -> tuple[int | None, int | None, bool]:
+    """(가로, 세로, 소리 있음). 이어 붙일 조각들의 형식을 맞추는 데 쓴다."""
+    try:
+        out = subprocess.run(
+            [settings.ffprobe_path, "-v", "error", "-show_entries", "stream=codec_type,width,height",
+             "-of", "json", str(path)],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=60, check=True, stdin=subprocess.DEVNULL,
+        ).stdout
+        streams = json.loads(out).get("streams", [])
+    except FileNotFoundError as e:
+        raise MediaError(f"ffprobe를 찾을 수 없음 ({settings.ffprobe_path})") from e
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ValueError, OSError) as e:
+        raise MediaError(f"영상 정보를 읽을 수 없음: {path.name}") from e
+    video = next((st for st in streams if st.get("codec_type") == "video"), {})
+    audio = any(st.get("codec_type") == "audio" for st in streams)
+    return video.get("width"), video.get("height"), audio
 
 
-def cut_clip(src: Path, dst: Path, start: float, end: float) -> None:
-    """[start, end] 구간을 mp4(H.264/AAC)로 저장.
-
-    -c copy는 키프레임 단위로 잘려 시작 시각이 몇 초씩 어긋나므로 다시 인코딩한다.
-    faststart를 넣어 앱에서 다 받기 전에 재생이 시작되게 한다.
-    """
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    cmd = [
-        settings.ffmpeg_path, "-nostdin", "-y", "-v", "error",
-        "-ss", f"{start:.3f}", "-i", str(src), "-t", f"{end - start:.3f}",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
-        "-c:a", "aac", "-b:a", "128k",
-        "-movflags", "+faststart", str(dst),
-    ]
+def _run_ffmpeg(cmd: list[str]) -> None:
     try:
         subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
                        timeout=600, check=True, stdin=subprocess.DEVNULL)
@@ -61,3 +62,54 @@ def cut_clip(src: Path, dst: Path, start: float, end: float) -> None:
         raise MediaError("ffmpeg 시간 초과 (10분)") from e
     except OSError as e:
         raise MediaError(f"ffmpeg 실행 실패: {e}") from e
+
+
+def cut_clip(src: Path, dst: Path, start: float, end: float, *, size: tuple[int, int] | None = None,
+             audio: bool = True) -> None:
+    """[start, end] 구간을 mp4(H.264/AAC)로 저장.
+
+    -c copy는 키프레임 단위로 잘려 시작 시각이 몇 초씩 어긋나므로 다시 인코딩한다.
+    faststart를 넣어 앱에서 다 받기 전에 재생이 시작되게 한다.
+    size를 주면 그 크기로 맞추고, audio=False면 소리를 뺀다 (이어 붙일 조각끼리 형식을 맞출 때).
+    """
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [settings.ffmpeg_path, "-nostdin", "-y", "-v", "error",
+           "-ss", f"{start:.3f}", "-i", str(src), "-t", f"{end - start:.3f}"]
+    if size:
+        cmd += ["-vf", f"scale={size[0]}:{size[1]}"]
+    cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p"]
+    cmd += ["-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2"] if audio else ["-an"]
+    cmd += ["-movflags", "+faststart", str(dst)]
+    _run_ffmpeg(cmd)
+
+
+def cut_pieces(pieces: list[tuple[Path, float, float]], dst: Path) -> None:
+    """여러 원본의 구간 [(원본, 시작, 끝), ...]을 시간 순서대로 이어 붙여 mp4 하나로 저장.
+
+    조각마다 같은 형식으로 정확히 잘라 둔 뒤(cut_clip), 다시 인코딩 없이 이어 붙인다.
+    해상도가 다르면 첫 조각에 맞추고, 소리가 없는 원본이 하나라도 있으면 소리를 뺀다.
+    """
+    if len(pieces) == 1:
+        src, start, end = pieces[0]
+        cut_clip(src, dst, start, end)
+        return
+    infos = [probe_streams(src) for src, _, _ in pieces]
+    first = infos[0][:2]
+    same_size = all(i[:2] == first for i in infos) or None in first
+    audio = all(i[2] for i in infos)
+    work = dst.parent / f".{dst.stem}_parts"
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True, exist_ok=True)
+    try:
+        lines = []
+        for n, (src, start, end) in enumerate(pieces):
+            part = work / f"{n}.mp4"
+            cut_clip(src, part, start, end, size=None if same_size else first, audio=audio)
+            lines.append("file '" + part.resolve().as_posix().replace("'", "'\\''") + "'")
+        listing = work / "list.txt"
+        listing.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        _run_ffmpeg([settings.ffmpeg_path, "-nostdin", "-y", "-v", "error", "-f", "concat", "-safe", "0",
+                     "-i", str(listing), "-c", "copy", "-movflags", "+faststart", str(dst)])
+    finally:
+        shutil.rmtree(work, ignore_errors=True)

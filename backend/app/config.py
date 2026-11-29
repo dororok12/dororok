@@ -20,7 +20,12 @@ class Settings(BaseSettings):
     # 저장 위치. storage/ 아래에 uploads(원본), results(분석 결과), clips(클립)가 생긴다.
     # AI 워커 규칙: 원본 폴더와 결과 폴더는 서로 겹치면 안 된다.
     storage_dir: Path = Path("storage")
-    clip_padding_sec: float = 30.0         # 사건 앞뒤로 자를 길이
+    clip_padding_sec: float = 30.0         # 사건 앞뒤로 자를 길이. 영상 경계를 넘으면 앞·뒤 1분 영상을 이어 붙여 자른다
+    # 클립에 필요한 앞·뒤 영상이 아직 안 올라왔을 때 기다리는 시간(초). 지나면 있는 영상만으로 자른다.
+    # (그 영상을 조각 업로드 중이면 업로드가 이어지는 동안은 더 기다린다)
+    clip_wait_sec: float = 180.0
+    clip_neighbor_tolerance_sec: float = 3.0  # 앞 영상 끝 시각과 다음 영상 시작 시각이 이만큼 어긋나도 이어진 영상으로 본다
+    clip_wait_poll_sec: float = 5.0        # 기다리는 클립을 다시 확인하는 간격(초)
     max_upload_mb: int = 200               # 업로드 최대 크기. 블랙박스 1분 클립(약 75MB) 기준
     chunk_size_mb: int = 10                # 조각 업로드 한 조각 크기 (MB). 앱은 서버가 알려 준 chunk_size를 쓴다
     upload_expire_hours: int = 24          # 완료 안 된 조각 업로드를 지우기까지 시간 (마지막 조각 기준)

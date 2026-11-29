@@ -73,14 +73,30 @@ class EventOut(BaseModel):
     signal_state: str | None = Field(description="이 차로 신호 색 (확정 못 하면 null)", examples=[None])
     review_notes: dict[str, Any] | None = Field(None, description="사람이 손으로 붙인 한국어 설명 (있을 때만)")
 
+    # 촬영 시각
+    recorded_at: datetime | None = Field(None, description="이 영상 촬영 시작 시각 (파일명에서 읽음, 형식이 다르면 null)",
+                                         examples=["2026-11-25T12:41:16"])
+    occurred_at: datetime | None = Field(None, description="사건 시각 = recorded_at + start_sec (신고서 위반 일시)",
+                                         examples=["2026-11-25T12:41:32.566667"])
+
     # 클립
-    clip_status: Literal["pending", "done", "failed"] = Field(examples=["done"])
+    clip_status: Literal["pending", "waiting", "done", "failed"] = Field(
+        description="pending(만들 차례 기다림) / waiting(앞·뒤 영상이 올라오길 기다림) / done / failed", examples=["done"])
     clip_url: str | None = Field(None, description="클립 재생 주소 (clip_status=done일 때)",
-                                 examples=["http://localhost:8000/api/v1/events/1/clip"])
-    clip_start_sec: float | None = Field(description="원본 기준 클립 시작(초)", examples=[0.0])
-    clip_end_sec: float | None = Field(description="원본 기준 클립 끝(초)", examples=[40.0])
-    event_offset_in_clip_sec: float | None = Field(None, description="클립 안에서 사건이 나오는 위치(초)",
-                                                   examples=[16.567])
+                                 examples=["http://localhost:8000/api/v1/events/1/clip?sig=..."])
+    clip_start_sec: float | None = Field(
+        description="이 영상 시작=0초 기준 클립 시작. 앞 영상까지 이어 붙였으면 음수", examples=[-13.433])
+    clip_end_sec: float | None = Field(
+        description="이 영상 시작=0초 기준 클립 끝. 뒤 영상까지 이어 붙였으면 영상 길이보다 큼", examples=[46.833])
+    clip_duration_sec: float | None = Field(None, description="클립 길이(초). 보통 약 60초, 앞뒤 영상이 없으면 짧아짐",
+                                            examples=[60.267])
+    clip_offset_sec: float | None = Field(None, description="클립 안에서 사건이 나오는 위치(초). '위반 장면 이동'에 쓴다",
+                                          examples=[30.0])
+    event_offset_in_clip_sec: float | None = Field(None, description="[호환용] = clip_offset_sec", examples=[30.0])
+    clip_sources: list[dict[str, Any]] | None = Field(
+        None, description="클립을 만든 원본 조각 [{video_id, from_sec, to_sec}] (시간 순)",
+        examples=[[{"video_id": "앞 영상 UUID", "from_sec": 46.567, "to_sec": 60.0},
+                   {"video_id": "이 영상 UUID", "from_sec": 0.0, "to_sec": 46.833}]])
     processing_ms: int | None = Field(description="클립 생성 시간(ms)", examples=[2140])
     clip_error: str | None = Field(None, examples=[None])
 
@@ -107,7 +123,9 @@ class VideoOut(BaseModel):
 
     id: str = Field(description="영상 UUID (36자, 하이픈 포함)", examples=["3f2a9c0e-5b7d-4e1f-8a6b-2c3d4e5f6a7b"])
     external_id: str | None = Field(examples=["sample01"])
-    original_filename: str = Field(examples=["20261127_0930.mp4"])
+    original_filename: str = Field(examples=["OWD_20261125_124116_F.mp4"])
+    recorded_at: datetime | None = Field(None, description="파일명에서 읽은 촬영 시작 시각. 형식이 다르면 null",
+                                         examples=["2026-11-25T12:41:16"])
     size_bytes: int = Field(examples=[312456789])
     duration_sec: float | None = Field(examples=[40.0])
     status: VideoStatusLit = Field(examples=["done"])
@@ -117,5 +135,6 @@ class VideoOut(BaseModel):
     analyzed_at: datetime | None = None
     event_count: int = Field(0, examples=[1])
     clips_done: int = Field(0, examples=[1])
+    clips_waiting: int = Field(0, description="앞·뒤 영상을 기다리는 클립 수 (있으면 status는 processing)", examples=[0])
     created_at: datetime
     updated_at: datetime

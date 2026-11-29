@@ -1,7 +1,20 @@
-# 백엔드 API 안내 (앱 연동용) · 0.5.0
+# 백엔드 API 안내 (앱 연동용) · 0.6.0
 
 서버를 띄운 뒤 **http://<서버주소>:8000/docs** 에서 모든 API를 직접 눌러볼 수 있습니다.
 모든 주소 앞에 `/api/v1`이 붙습니다.
+
+> ## 🎬 0.6.0: 사건 클립이 앞뒤 1분 영상까지 이어서 잘립니다 (전방 카메라만)
+>
+> | 바뀐 점 | 앱에서 할 일 |
+> |---|---|
+> | **후방 영상(`..._R.mp4`)은 업로드 시작 때 `400`** (`"후방 영상(_R)은 올릴 수 없어요. 전방 영상(_F)만 올려 주세요."`). 조각 업로드는 ① 시작에서, 한 번에 올리기는 바로 거절 | 파일 고를 때 `_F`만 고르게 하거나, `detail`을 그대로 표시 |
+> | 업로드할 때 **블랙박스 파일명을 그대로** 보내 주세요 (`OWD_20261125_124116_F.mp4`). 서버가 파일명에서 촬영 시각(`recorded_at`)을 읽어 앞뒤 영상을 찾습니다. 이름을 바꿔 보내면 그 영상만 단독으로 처리 | 파일명 바꾸지 않기 |
+> | 클립 = **사건 앞 30초 + 뒤 30초 (약 60초)**. 영상 경계를 넘으면 같은 회원의 앞·뒤 1분 영상을 이어 붙여 자릅니다. 앞뒤 영상이 없으면 있는 만큼만(더 짧음) | 클립 길이를 고정값으로 가정하지 않기 (`clip_duration_sec`) |
+> | **"위반 장면 이동"은 `clip_offset_sec`** (클립 안에서 사건 위치, 보통 30초). 예전 `event_offset_in_clip_sec`도 같은 값으로 남김 | `video.currentTime = clip_offset_sec` |
+> | 새 `clip_status`: **`waiting`** = 클립에 필요한 앞·뒤 영상이 아직 안 올라와서 기다리는 중. 그동안 영상 `status`는 `processing`에 머물고 `clips_waiting`에 개수가 나옵니다. 올라오면 자르고, 최대 `CLIP_WAIT_SEC`(기본 3분, 그 영상을 조각 업로드 중이면 더) 지나면 있는 만큼만 자름 | 지금처럼 `done`까지 조회하면 됨. 화면에 "앞뒤 영상 기다리는 중" 표시는 선택 |
+> | `clip_start_sec`/`clip_end_sec`는 이 영상 시작=0초 기준이라 **음수(앞 영상)나 영상 길이보다 큰 값(뒤 영상)** 이 나올 수 있음 | 이 값으로 계산했다면 확인 |
+> | 새 필드: 영상 `recorded_at`, `clips_waiting` / 사건 `recorded_at`, `occurred_at`(사건 시각 = 촬영 시각 + `start_sec`, 신고 일시에 쓰기 좋음), `clip_duration_sec`, `clip_offset_sec`, `clip_sources` | 선택 |
+> | 클립 재료로 쓰는 중인 앞뒤 영상은 그 클립이 다 만들어질 때까지 `DELETE` → `409` | `detail` 표시 |
 
 > ## 🔐 0.5.0: 로그인이 필수가 됐습니다 → 아래 "0. 로그인" 먼저 읽기
 > `/videos`, `/uploads`, `/events`는 `Authorization: Bearer <토큰>`이 없으면 `401`. 상세·앱에서 바꿀 것은 "0. 로그인" 참고.
@@ -28,6 +41,7 @@
 
 0. 회원가입 → 로그인 → `access_token` (이후 모든 요청에 Bearer)
 1. 영상 업로드 → `id` 받기. 응답의 `status`는 `queued`(분석 대기)
+   - **전방 영상만**, 블랙박스 파일명 그대로 (`OWD_날짜_시각_F.mp4`). 이어진 1분 영상 여러 개는 **시간 순서대로** 올리면 클립이 가장 빨리 나옵니다
    - 작은 파일: `POST /videos` 한 번에 (1번)
    - 큰 파일·모바일 데이터: 조각 업로드 (1-B번). 끊겨도 이어 올릴 수 있음
 2. `GET /videos/{id}` 를 2~3초마다 조회 → `status`가 `done` 또는 `failed`가 될 때까지
@@ -84,7 +98,7 @@ http://<서버>/api/v1/events/12/clip?sig=1795951614.0b4f3d...
 
 | 필드 | 필수 | 설명 |
 |---|---|---|
-| `file` | O | mp4 / avi / mov / mkv. **AI 분석(real)은 mp4만**. 최대 크기는 서버 설정 `MAX_UPLOAD_MB`(기본 200MB, 블랙박스 1분 클립 약 75MB 기준). 요청의 Content-Length가 이보다 크면 본문을 받기 전에 `413` |
+| `file` | O | 파일명은 블랙박스 이름 그대로 (`OWD_20261125_124116_F.mp4`). **`_R`(후방)로 끝나면 `400`**. mp4 / avi / mov / mkv. **AI 분석(real)은 mp4만**. 최대 크기는 서버 설정 `MAX_UPLOAD_MB`(기본 200MB, 블랙박스 1분 클립 약 75MB 기준). 요청의 Content-Length가 이보다 크면 본문을 받기 전에 `413` |
 | `external_id` | | 팀 공통 영상 ID (예: `sample01`) |
 
 응답 `201`
@@ -92,9 +106,10 @@ http://<서버>/api/v1/events/12/clip?sig=1795951614.0b4f3d...
 {
   "id": "3f2a9c0e-5b7d-4e1f-8a6b-2c3d4e5f6a7b",
   "external_id": "sample01",
-  "original_filename": "sample01.mp4",
-  "size_bytes": 10221223,
-  "duration_sec": 40.0,
+  "original_filename": "OWD_20261125_124116_F.mp4",
+  "recorded_at": "2026-11-25T12:41:16",
+  "size_bytes": 75221223,
+  "duration_sec": 60.0,
   "status": "queued",
   "error": null,
   "analyzer": null,
@@ -102,11 +117,15 @@ http://<서버>/api/v1/events/12/clip?sig=1795951614.0b4f3d...
   "analyzed_at": null,
   "event_count": 0,
   "clips_done": 0,
+  "clips_waiting": 0,
   "created_at": "2026-11-28T17:40:14",
   "updated_at": "2026-11-28T17:40:14"
 }
 ```
-오류 `400`: 지원하지 않는 형식, 읽을 수 없는 영상, 이미 있는 `external_id`, 크기 초과. 본문은 `{"detail": "사유"}`.
+- `recorded_at`: 파일명 `..._YYYYMMDD_HHMMSS_F.<확장자>`에서 읽은 촬영 시작 시각(블랙박스 시계). 형식이 다르면 `null`이고, 그 영상은 앞뒤 영상 없이 단독으로 클립을 만듭니다.
+- `clips_waiting`: 앞·뒤 영상을 기다리는 클립 수 (2번 참고).
+
+오류 `400`: 후방 영상(`_R`), 지원하지 않는 형식, 읽을 수 없는 영상, 이미 있는 `external_id`, 크기 초과. 본문은 `{"detail": "사유"}`.
 
 > **모든 API 공통 오류 형식**
 > - `400`/`404`/`409`/`413`: `{"detail": "한국어 사유 문장"}` — `detail`이 **문자열**
@@ -137,8 +156,9 @@ http://<서버>/api/v1/events/12/clip?sig=1795951614.0b4f3d...
 
 `POST /api/v1/uploads` (JSON)
 ```json
-{ "filename": "20261127_0930.mp4", "total_size": 312456789, "external_id": "drive_001" }
+{ "filename": "OWD_20261125_124116_F.mp4", "total_size": 75221223, "external_id": "drive_001" }
 ```
+- `filename`: **블랙박스 파일명 그대로** (촬영 시각을 여기서 읽음). `_R`(후방)로 끝나면 조각을 받기 전에 `400`
 - `total_size`: 파일 전체 바이트 수. `external_id`는 없어도 됨
 
 응답 `201`
@@ -147,7 +167,7 @@ http://<서버>/api/v1/events/12/clip?sig=1795951614.0b4f3d...
   "upload_id": "3f2a9c0e-5b7d-4e1f-8a6b-2c3d4e5f6a7b",
   "status": "uploading",
   "error": null,
-  "filename": "20261127_0930.mp4",
+  "filename": "OWD_20261125_124116_F.mp4",
   "external_id": "drive_001",
   "total_size": 312456789,
   "chunk_size": 10485760,
@@ -160,7 +180,7 @@ http://<서버>/api/v1/events/12/clip?sig=1795951614.0b4f3d...
   "created_at": "2026-11-28T18:00:00"
 }
 ```
-오류 `400`: mp4가 아님, 크기가 0이거나 서버 최대 크기 초과, 이미 있는(또는 업로드 중인) `external_id`.
+오류 `400`: 후방 영상(`_R`), mp4가 아님, 크기가 0이거나 서버 최대 크기 초과, 이미 있는(또는 업로드 중인) `external_id`.
 
 ### ② 조각 올리기
 
@@ -215,9 +235,19 @@ val req = Request.Builder().url("$base/api/v1/uploads/$uploadId/chunks/$index").
 |---|---|---|
 | `uploaded` | 저장만 됨, 분석 요청 전 (서버 설정 `AUTO_ANALYZE=false`일 때만) | - |
 | `queued` 🆕 | 분석 대기 중 (앞 영상 분석이 끝나길 기다림) | 계속 조회 |
-| `processing` | AI 분석 + 클립 생성 중 | 계속 조회. 클립 단계에선 `clips_done`/`event_count`로 진행률 |
+| `processing` | AI 분석 + 클립 생성 중. **앞·뒤 영상을 기다리는 클립이 있으면(`clips_waiting` > 0) 그동안에도 processing** | 계속 조회. 클립 단계에선 `clips_done`/`event_count`로 진행률 |
 | `done` | 분석과 클립 작업이 끝남. **사건 0건이어도 done**. 클립이 실패해도 done이므로 사건별 `clip_status`를 확인 | 사건 목록 조회 |
 | `failed` | 실패. `error`에 사유 코드 | 실패 표시 |
+
+### 클립 만들기: 앞뒤 1분 영상 이어 붙이기 🆕 0.6.0
+
+클립은 사건 **앞 30초 + 뒤 30초** (`start_sec - 30` ~ `end_sec + 30`, 약 60초)입니다.
+
+- 이 구간이 영상 앞쪽·뒤쪽을 넘으면, **같은 회원이 올린 바로 앞·뒤 전방 영상**을 이어 붙여 자릅니다. "바로 앞·뒤" = 파일명 촬영 시각으로 봤을 때 앞 영상의 끝(촬영 시각 + 길이)과 다음 영상의 시작이 3초(`CLIP_NEIGHBOR_TOLERANCE_SEC`) 안으로 맞는 영상입니다.
+- 필요한 앞·뒤 영상이 아직 없으면 그 사건은 `clip_status: "waiting"`, 영상은 `processing`으로 기다립니다. 그 영상이 올라오면(분석 끝날 때까지 기다리지 않음) 바로 자릅니다.
+- `CLIP_WAIT_SEC`(기본 180초)이 지나도 안 오면 **있는 영상만으로** 자릅니다 (클립이 60초보다 짧아짐). 단, 그 앞·뒤 영상을 지금 조각 업로드 중이면 업로드가 이어지는 동안은 계속 기다립니다.
+- 촬영 시각을 모르는 영상(파일명 형식이 다름)은 기다리지 않고 그 영상만으로 자릅니다.
+- 앞·뒤 영상을 기다리는 동안 그 영상의 클립에 쓰일 수 있는 영상은 `DELETE` 하면 `409`.
 
 > **done이어도 사건별 `clip_status`가 `failed`일 수 있습니다.** AI가 찾은 사건 정보는 그대로 남고, 그 사건의 클립(앞뒤 30초 mp4)만 만들지 못한 경우입니다(디스크 부족, ffmpeg 오류 등). 이때 `clip_url`은 없고 `clip_error`에 사유가 있습니다. 앱에서는 "클립 없음"으로 표시하면 되고, 서버에서 `POST /videos/{id}/clips`로 다시 만들 수 있습니다.
 
@@ -230,7 +260,7 @@ val req = Request.Builder().url("$base/api/v1/uploads/$uploadId/chunks/$index").
 ### 영상 목록 / 삭제
 
 - `GET /api/v1/videos` → 영상 정보(1번 형식)의 **목록**, 최근 업로드 순.
-- `DELETE /api/v1/videos/{id}` → `204`. 원본·클립·분석 결과·사건이 모두 지워집니다. `queued`/`processing` 중이면 `409`.
+- `DELETE /api/v1/videos/{id}` → `204`. 원본·클립·분석 결과·사건이 모두 지워집니다. `queued`/`processing` 중이면 `409`. 앞·뒤 영상이 이 영상으로 클립을 만드는 중(기다리는 중 포함)이어도 `409`. 이미 다 만들어진 앞·뒤 영상의 클립은 이 영상을 지워도 그대로 재생됩니다.
 
 ## 3. 사건 직접 등록 (테스트용, 앱에서는 안 씀)
 
@@ -294,6 +324,8 @@ val req = Request.Builder().url("$base/api/v1/uploads/$uploadId/chunks/$index").
   "reason_label": "이 차로를 제어하는 신호등을 확정하지 못함",
   "start_sec": 16.566667,
   "end_sec": 16.833333,
+  "recorded_at": null,
+  "occurred_at": null,
   "frame_range": [497, 505],
   "lane": "unknown",
   "signal_state": null,
@@ -306,10 +338,13 @@ val req = Request.Builder().url("$base/api/v1/uploads/$uploadId/chunks/$index").
   },
 
   "clip_status": "done",
-  "clip_url": "http://localhost:8000/api/v1/events/1/clip",
+  "clip_url": "http://localhost:8000/api/v1/events/1/clip?sig=...",
   "clip_start_sec": 0.0,
-  "clip_end_sec": 40.0,
+  "clip_end_sec": 46.833,
+  "clip_duration_sec": 46.833,
+  "clip_offset_sec": 16.567,
   "event_offset_in_clip_sec": 16.567,
+  "clip_sources": [ { "video_id": "3f2a9c0e-5b7d-4e1f-8a6b-2c3d4e5f6a7b", "from_sec": 0.0, "to_sec": 46.833 } ],
   "processing_ms": 2140,
   "clip_error": null,
 
@@ -317,6 +352,25 @@ val req = Request.Builder().url("$base/api/v1/uploads/$uploadId/chunks/$index").
   "event_sec": 16.566667,
   "vehicle_id": "s1-t2",
   "rationale": "이 차로를 제어하는 신호등을 확정하지 못함"
+}
+```
+
+0.6.0 클립 예 (사건이 이 영상 16.57초 → 앞 영상 끝 13.4초 + 이 영상 앞 46.8초를 이어 붙임)
+```json
+{
+  "recorded_at": "2026-11-25T12:41:16",
+  "occurred_at": "2026-11-25T12:41:32.566667",
+  "clip_status": "done",
+  "clip_url": "http://localhost:8000/api/v1/events/1/clip?sig=1795951614.0b4f3d...",
+  "clip_start_sec": -13.433,
+  "clip_end_sec": 46.833,
+  "clip_duration_sec": 60.266,
+  "clip_offset_sec": 30.0,
+  "event_offset_in_clip_sec": 30.0,
+  "clip_sources": [
+    { "video_id": "<앞 영상 UUID>", "from_sec": 46.567, "to_sec": 60.0 },
+    { "video_id": "<이 영상 UUID>", "from_sec": 0.0, "to_sec": 46.833 }
+  ]
 }
 ```
 
@@ -329,8 +383,13 @@ val req = Request.Builder().url("$base/api/v1/uploads/$uploadId/chunks/$index").
 | `track_id` 🆕 | 차량 추적 ID (예전 `vehicle_id`) |
 | `frame_range` 🆕 | 원본 프레임 번호 구간 (정답표 대조용) |
 | `review_notes` 🆕 | 사람이 손으로 붙인 한국어 설명. **보통 `null`** — 워커(real)·mock 결과에는 없고, 3번으로 설명이 든 JSON을 직접 넣었을 때만 있습니다. `null`이면 화면에서 숨기세요 |
-| `clip_start_sec` / `clip_end_sec` | **클립이 원본의 어디부터 어디까지인지** (`start_sec-30초` ~ `end_sec+30초`, 영상 시작·끝에서 잘림) |
-| `event_offset_in_clip_sec` | 클립 안에서 사건이 나오는 위치 (= `start_sec - clip_start_sec`). 탐색바 표시용 |
+| `recorded_at` / `occurred_at` 🆕 | 이 영상 촬영 시작 시각 / 사건 시각(= `recorded_at + start_sec`, 신고 위반 일시). 파일명 형식이 다르면 둘 다 `null` |
+| `clip_status` | `pending`(만들 차례) / `waiting` 🆕(앞·뒤 영상 기다림) / `done` / `failed` |
+| `clip_start_sec` / `clip_end_sec` | 클립 구간. **이 영상 시작 = 0초 기준** (`start_sec-30초` ~ `end_sec+30초`). 앞 영상을 붙였으면 음수(-13.4 = 이 영상 시작 13.4초 전), 뒤 영상을 붙였으면 영상 길이보다 큼. 앞뒤 영상이 없으면 이 영상 시작·끝에서 잘림 |
+| `clip_duration_sec` 🆕 | 클립 길이(초). 보통 약 60초 |
+| `clip_offset_sec` 🆕 | **클립 안에서 사건이 나오는 위치(초)** (= `start_sec - clip_start_sec`, 보통 30). "위반 장면 이동"에 사용 |
+| `event_offset_in_clip_sec` | [호환용] `clip_offset_sec`과 같은 값 |
+| `clip_sources` 🆕 | 클립을 만든 원본 조각 `[{video_id, from_sec, to_sec}]` (시간 순, 각 원본 안의 초) |
 | `clip_url` | `clip_status`가 `done`일 때만 있음. `failed`면 `clip_error`에 사유 |
 | `processing_ms` | 클립 하나 만드는 데 걸린 시간 (처리시간 비교용) |
 | `violation_type`, `event_sec`, `vehicle_id`, `rationale` | **[호환용]** 0.2.0 앱 코드가 깨지지 않게 남긴 값. 각각 `type` 소문자, `start_sec`, `track_id`, `reason_label`과 같음. 나중에 없앨 예정 |

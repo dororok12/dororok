@@ -167,6 +167,8 @@ PUBLIC_BASE_URL=http://<EC2_IP>:8000
 # 영상·클립 저장 위치 (backend/storage). 블랙박스 1분 클립(약 75MB) 기준 상한
 STORAGE_DIR=storage
 CLIP_PADDING_SEC=30
+# 클립에 필요한 앞·뒤 1분 영상을 기다리는 최대 시간(초)
+CLIP_WAIT_SEC=180
 MAX_UPLOAD_MB=200
 CHUNK_SIZE_MB=10
 UPLOAD_EXPIRE_HOURS=24
@@ -401,3 +403,14 @@ $env:DOROROK_WORKER_TOKEN="<EC2 .env와 같은 값>"
    - 아직 지워도 되는 데이터뿐이면 테이블을 지우고 서버를 다시 켜서 새로 만들어도 됩니다.
 5. 비밀번호 재설정 인증번호는 아직 메일이 아니라 **서버 로그**(`journalctl -u dororok | grep 인증번호`)에 찍힙니다. 운영에서 메일을 보내려면 `app/services/auth_service.py`의 `send_reset_code`를 SMTP로 바꿔야 합니다.
 6. 앱이 http가 아닌 `https://localhost`(Capacitor)에서 서버를 부르므로 `CORS_ORIGINS`에 그 주소가 있어야 합니다.
+
+---
+
+## 13. 앞뒤 영상 이어 자르기(0.6.0) 업데이트 절차
+
+1. 서버 끄기: `sudo systemctl stop dororok`
+2. 코드 받기 (새 패키지 없음)
+3. RDS에 `backend/migrations/002_linked_clips.sql` 실행 → `videos.recorded_at`, `events.clip_sources`, `events.clip_wait_until` 추가
+4. `.env`에 (필요하면) `CLIP_WAIT_SEC=180` 추가. 없으면 기본 180초
+5. `sudo systemctl start dororok`
+6. 확인: 같은 회원으로 이어진 1분 전방 영상 2개(`OWD_..._F.mp4`)를 시간 순서대로 올리고, 앞 영상 끝쪽 사건의 `clip_sources`에 두 영상이 들어 있는지, `clip_offset_sec`가 30 근처인지 봅니다. `journalctl -u dororok | grep clips`에 `OWD_...[46.6~60.0] + OWD_...[0.0~16.8]` 처럼 이어 붙인 조각이 찍힙니다.

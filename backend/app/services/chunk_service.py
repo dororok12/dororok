@@ -77,6 +77,7 @@ def expires_at(up: ChunkUpload) -> datetime:
 # ---------- 1) 시작 ----------
 
 def start(db: Session, filename: str, total_size: int, external_id: str | None, user_id: int) -> ChunkUpload:
+    video_service.check_filename(filename)  # 후방(_R) 영상은 조각을 받기 전에 거절
     if Path(filename).suffix.lower() != MP4_EXT:
         raise UploadError("조각 업로드는 mp4만 받습니다")
     limit = settings.max_upload_mb * 1024 * 1024

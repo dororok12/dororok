@@ -38,12 +38,14 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[startup] 조각 업로드 정리 실패: {e.__class__.__name__}: {e}")
     stop_cleanup = chunk_service.start_cleanup_loop()
+    stop_clip_wait = analysis_service.start_clip_wait_loop()  # 앞뒤 영상을 기다리는 클립 다시 확인
     stop_gpu_poll = None
     if settings.analyzer.lower() == "real":  # GPU 워커 결과를 GPU_POLL_SEC마다 확인
         from app.services import gpu_service
         stop_gpu_poll = gpu_service.start_poll_loop(analysis_service.poll_gpu, settings.gpu_poll_sec)
     yield
     stop_cleanup.set()
+    stop_clip_wait.set()
     if stop_gpu_poll is not None:
         stop_gpu_poll.set()
 
@@ -70,7 +72,7 @@ class UploadSizeLimit:
 
 app = FastAPI(
     title="블랙박스 교통법규 신고 도우미 API",
-    version="0.5.0",
+    version="0.6.0",
     lifespan=lifespan,
 )
 

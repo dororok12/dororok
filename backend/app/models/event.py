@@ -25,6 +25,7 @@ class EventStatus:
 
 class ClipStatus:
     PENDING = "pending"
+    WAITING = "waiting"   # 클립에 필요한 앞·뒤 영상이 아직 안 올라와서 기다리는 중 (CLIP_WAIT_SEC 지나면 있는 만큼 자름)
     DONE = "done"
     FAILED = "failed"
 
@@ -58,8 +59,13 @@ class Event(Base):
     # ---- 클립 ----
     clip_status: Mapped[str] = mapped_column(String(20), default=ClipStatus.PENDING)
     clip_path: Mapped[str | None] = mapped_column(String(512))
-    clip_start_sec: Mapped[float | None] = mapped_column(Double)  # 원본 기준 클립 시작
-    clip_end_sec: Mapped[float | None] = mapped_column(Double)    # 원본 기준 클립 끝
+    # 이 영상 시작을 0초로 본 클립 구간. 앞 영상까지 이어 붙이면 음수(-20 = 이 영상 시작 20초 전),
+    # 뒤 영상까지 이어 붙이면 영상 길이보다 크다.
+    clip_start_sec: Mapped[float | None] = mapped_column(Double)
+    clip_end_sec: Mapped[float | None] = mapped_column(Double)
+    # 클립을 만든 원본 조각들: [{"video_id", "from_sec", "to_sec"}, ...] (각 원본 안의 초, 시간 순)
+    clip_sources: Mapped[list | None] = mapped_column(JSON)
+    clip_wait_until: Mapped[datetime | None] = mapped_column(DateTime)  # waiting일 때 이 시각까지 앞뒤 영상을 기다림
     processing_ms: Mapped[int | None] = mapped_column(Integer)   # 클립 생성에 걸린 시간
     clip_error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

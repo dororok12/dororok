@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 
 
 class UploadStartIn(BaseModel):
-    filename: str = Field(max_length=255, description="원래 파일명 (.mp4만)", examples=["20261127_0930.mp4"])
+    filename: str = Field(max_length=255, description="원래 파일명 (.mp4만). 블랙박스 이름 그대로 (OWD_날짜_시각_F.mp4). _R(후방)은 400", examples=["OWD_20261125_124116_F.mp4"])
     total_size: int = Field(gt=0, description="파일 전체 크기(바이트)", examples=[312456789])
     external_id: str | None = Field(None, max_length=64, description="팀 공통 영상 ID", examples=["sample01"])
 
@@ -16,7 +16,7 @@ class UploadOut(BaseModel):
                            examples=["3f2a9c0e-5b7d-4e1f-8a6b-2c3d4e5f6a7b"])
     status: Literal["uploading", "completing", "completed", "failed"] = Field(examples=["uploading"])
     error: str | None = Field(None, examples=[None])
-    filename: str = Field(examples=["20261127_0930.mp4"])
+    filename: str = Field(examples=["OWD_20261125_124116_F.mp4"])
     external_id: str | None = Field(examples=["sample01"])
     total_size: int = Field(examples=[312456789])
     chunk_size: int = Field(description="한 조각 크기(바이트). 마지막 조각만 더 작다", examples=[10485760])

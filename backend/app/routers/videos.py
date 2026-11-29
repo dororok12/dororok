@@ -1,4 +1,5 @@
 """영상 업로드·분석·상태 조회·사건 등록·클립 재생 API. 로직은 services/에 있다."""
+from datetime import timedelta
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
@@ -35,6 +36,7 @@ def _video_out(v: Video) -> VideoOut:
     out = VideoOut.model_validate(v)
     out.event_count = len(v.events)
     out.clips_done = sum(e.clip_status == ClipStatus.DONE for e in v.events)
+    out.clips_waiting = sum(e.clip_status == ClipStatus.WAITING for e in v.events)
     return out
 
 
@@ -51,10 +53,13 @@ def _event_fields(e: Event) -> dict:
         "event_sec": e.start_sec,
         "vehicle_id": e.track_id,
         "rationale": reason_label,
+        "recorded_at": e.video.recorded_at,
+        "occurred_at": e.video.recorded_at + timedelta(seconds=e.start_sec) if e.video.recorded_at else None,
     }
     if e.clip_status == ClipStatus.DONE:
         d["clip_url"] = f"{settings.public_base_url}{settings.api_prefix}/events/{e.id}/clip?sig={sign_clip(e.id)}"
-        d["event_offset_in_clip_sec"] = round(e.start_sec - e.clip_start_sec, 3)
+        d["clip_offset_sec"] = d["event_offset_in_clip_sec"] = round(e.start_sec - e.clip_start_sec, 3)
+        d["clip_duration_sec"] = round(e.clip_end_sec - e.clip_start_sec, 3)
     return d
 
 
@@ -92,7 +97,9 @@ def list_videos(db: Session = Depends(get_db), user: User = Depends(get_current_
 
 @router.get("/videos/{video_id}", response_model=VideoOut, summary="2. 영상 상태 조회")
 def get_video(video_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    """status: queued(분석 대기) → processing(분석·클립 생성 중) → done. 실패하면 failed + error."""
+    """status: queued(분석 대기) → processing(분석·클립 생성 중) → done. 실패하면 failed + error.
+
+    앞·뒤 영상을 기다리는 클립(clips_waiting)이 있으면 그동안 processing에 머문다 (최대 CLIP_WAIT_SEC)."""
     return _video_out(_video_or_404(db, video_id, user))
 
 
@@ -129,6 +136,8 @@ def delete_video(video_id: str, db: Session = Depends(get_db), user: User = Depe
     video = _video_or_404(db, video_id, user)
     if video.status in VideoStatus.BUSY:
         raise HTTPException(409, "분석 중에는 지울 수 없음. 끝난 뒤 다시 시도")
+    if analysis_service.clip_dependents_busy(db, video):
+        raise HTTPException(409, "앞뒤 영상의 사건 클립을 만드는 데 이 영상이 필요해요. 클립이 다 만들어진 뒤 다시 시도해 주세요.")
     video_service.delete_video(db, video)
 
 

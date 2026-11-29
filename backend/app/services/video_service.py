@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.config import clips_root, results_root, settings, uploads_root
 from app.models import Video
 from app.models.video import new_video_id
-from app.services import media
+from app.services import media, recording
 
 ALLOWED_EXT = {".mp4", ".avi", ".mov", ".mkv"}  # real(GPU 워커)은 .mp4만 분석한다
 
@@ -30,7 +30,14 @@ def clips_dir(video_id: str) -> Path:
     return clips_root() / video_id
 
 
+def check_filename(filename: str) -> None:
+    """업로드 시작 때 파일명 검사. 후방 카메라(_R) 영상은 받지 않는다."""
+    if recording.is_rear(filename):
+        raise UploadError(recording.REAR_REJECT_MESSAGE)
+
+
 def save_upload(db: Session, file: UploadFile, external_id: str | None, user_id: int) -> Video:
+    check_filename(file.filename or "")
     ext = Path(file.filename or "").suffix.lower()
     if ext not in ALLOWED_EXT:
         raise UploadError(f"지원하지 않는 형식: {ext or '(확장자 없음)'} (허용: {', '.join(sorted(ALLOWED_EXT))})")
@@ -76,8 +83,9 @@ def finalize(db: Session, video_id: str, part: Path, ext: str, filename: str, si
         shutil.rmtree(folder, ignore_errors=True)
         raise
 
-    video = Video(id=video_id, original_filename=filename, stored_path=str(final),
-                  size_bytes=size, duration_sec=duration, external_id=external_id, user_id=user_id)
+    video = Video(id=video_id, original_filename=filename, stored_path=str(final), size_bytes=size,
+                  duration_sec=duration, external_id=external_id, user_id=user_id,
+                  recorded_at=recording.recorded_at(filename))
     db.add(video)
     db.commit()
     db.refresh(video)
