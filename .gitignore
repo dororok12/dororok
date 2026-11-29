@@ -54,5 +54,6 @@ android/app/release/
 .DS_Store
 Thumbs.db
 
-# ===== AI 워커 (압축본에서 따로 받아 backend/worker/에 풀기) =====
-backend/worker/
+
+# ===== GPU 워커 (AI 담당이 준 GPU_PC 폴더를 그대로 복사, git 제외) =====
+gpu_worker/

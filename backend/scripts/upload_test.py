@@ -145,7 +145,9 @@ def main():
         time.sleep(a.poll_sec)
     if v["status"] == "failed":
         raise SystemExit(f"\n[실패] 분석 실패: error={v['error']}")
-    print(f"    분석기={v['analyzer']}, 분석 시간={v['analysis_ms']}ms")
+    ms = v.get("analysis_ms")
+    took = f"{ms / 1000:.1f}초" if ms is not None else "기록 없음"
+    print(f"    분석기={v['analyzer']}, 분석 시간={took}")
 
     # 5) 사건과 클립
     events = call("GET", f"{base}/videos/{vid}/events")

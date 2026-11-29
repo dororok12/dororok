@@ -7,7 +7,14 @@
 분석은 무거워서 웹 요청 안에서 돌리지 않는다. 서버 안의 작업 스레드 1개가 대기열(queue)에서
 하나씩 꺼내 처리한다. 그래서 여러 영상을 올려도 한 번에 하나씩만 분석된다.
 (나중에 사용자가 많아지면 Celery·RQ 같은 별도 작업 프로세스로 옮기면 된다)
+
+ANALYZER=real 이면 작업 스레드는 분석하지 않고 GPU 작업 큐에 넣기만 한다.
+    queued(큐 대기) ─(GPU 워커가 가져감)→ processing ─(결과 도착: 사건 저장·클립)→ done
+    큐에서 실패하면 failed (error에 워커 사유 코드: invalid_upload, analysis_failed 등)
+결과 확인은 poll_gpu()가 GPU_POLL_SEC마다 한다.
 """
+import json
+import threading
 import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
@@ -19,7 +26,7 @@ from sqlalchemy.orm import Session
 
 from app.analyzer import AnalysisError, get_analyzer
 from app.analyzer.linked_events import read_jsonl, to_columns
-from app.config import settings
+from app.config import results_root, settings
 from app.db import SessionLocal
 from app.models import Event, Video
 from app.models.event import ClipStatus
@@ -28,6 +35,14 @@ from app.services import media
 from app.services.video_service import clips_dir
 
 _executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="analysis")
+_gpu_importing: set[str] = set()   # 결과 저장을 작업 스레드에 넘긴 영상 (두 번 넘기지 않게)
+_gpu_lock = threading.Lock()
+# 분석 시간 재기용: 영상 ID → (큐에 넣은 시각, GPU 워커가 가져간 시각). 서버를 다시 켜면 비어서 그 영상은 시간 없음
+_gpu_started: dict[str, list[float | None]] = {}
+
+
+def _gpu_mode() -> bool:
+    return settings.analyzer.lower() == "real"
 
 
 # ---------- 대기열 ----------
@@ -57,6 +72,8 @@ def _submit(fn, video_id: str) -> None:
 def enqueue(db: Session, video: Video) -> None:
     """영상을 queued로 바꾸고 AI 분석부터 다시 한다. 이미 queued/processing이면 호출하지 않는다."""
     video.status, video.error = VideoStatus.QUEUED, None
+    if _gpu_mode():
+        video.job_id = None  # 큐에 다시 넣을 때까지 폴러가 예전 작업 상태를 보지 않게
     db.commit()
     _submit(run_analysis, video.id)
 
@@ -103,6 +120,9 @@ def run_analysis(video_id: str) -> None:
         video = db.get(Video, video_id)
         if video is None:  # 대기 중에 삭제됨
             return
+        if _gpu_mode():
+            _send_to_gpu(db, video)
+            return
         video.status = VideoStatus.PROCESSING
         video.analyzed_at = None  # 분석이 끝나야 채워진다. 재시작 때 '분석 끝남' 표시로 쓴다
         db.commit()
@@ -136,6 +156,104 @@ def run_analysis(video_id: str) -> None:
         print(f"[analysis] {video_id} 분석 끝 ({video.analysis_ms / 1000:.0f}초, 사건 {len(rows)}건) → 클립 생성")
         make_clips(db, video)
     finally:
+        db.close()
+
+
+# ---------- GPU 작업 큐 (ANALYZER=real) ----------
+
+def _send_to_gpu(db: Session, video: Video) -> None:
+    """GPU 작업 큐에 넣는다. 같은 영상은 한 번만 들어가고, 실패했던 작업은 다시 대기시킨다."""
+    from app.services import gpu_service
+
+    video.analyzer, video.analyzed_at = "real", None
+    if not video.stored_path.lower().endswith(".mp4"):
+        _fail(db, video, "unsupported_format")  # 워커는 MP4만 받는다
+        return
+    q = gpu_service.queue()
+    try:
+        state = q.status(video.id)
+        if state and state["state"] == "failed":
+            q.retry_failed(video.id)
+            job_id = state["job_id"]
+        else:
+            job_id = q.enqueue(video.id)  # 이미 있으면 기존 작업 ID (완료됐으면 결과를 다시 가져온다)
+    except gpu_service.Conflict:
+        _fail(db, video, "source_changed")  # 큐에 넣은 뒤 원본 파일이 바뀜
+        return
+    except (ValueError, OSError) as e:
+        print(f"[gpu] {video.id} 큐 등록 실패: {e.__class__.__name__}: {e}")
+        _fail(db, video, "invalid_upload")
+        return
+    video.job_id, video.status = job_id, VideoStatus.QUEUED
+    db.commit()
+    with _gpu_lock:
+        _gpu_started[video.id] = [time.monotonic(), None]
+    print(f"[gpu] {video.id} 작업 큐 등록 (job {job_id})")
+
+
+def poll_gpu() -> None:
+    """큐 상태를 보고 영상 상태를 맞춘다. 완료된 것은 사건 저장·클립 생성을 작업 스레드에 넘긴다."""
+    from app.services import gpu_service
+
+    q = gpu_service.queue()
+    db = SessionLocal()
+    try:
+        waiting = (db.query(Video)
+                   .filter(Video.analyzer == "real", Video.status.in_(VideoStatus.BUSY),
+                           Video.analyzed_at.is_(None), Video.job_id.is_not(None))
+                   .all())
+        for v in waiting:
+            state = q.status(v.id)
+            if state is None or state["job_id"] != v.job_id:
+                continue
+            if state["state"] == "running" and v.status == VideoStatus.QUEUED:
+                with _gpu_lock:
+                    _gpu_started.setdefault(v.id, [None, None])[1] = time.monotonic()
+                v.status = VideoStatus.PROCESSING
+                db.commit()
+                print(f"[gpu] {v.id} GPU 워커가 분석 시작")
+            elif state["state"] == "completed":
+                with _gpu_lock:
+                    if v.id in _gpu_importing:
+                        continue
+                    _gpu_importing.add(v.id)
+                _submit(_import_gpu_result, v.id)
+            elif state["state"] == "failed":
+                print(f"[gpu] {v.id} 실패: {state['error_code']}")
+                _fail(db, v, state["error_code"] or "analysis_failed")
+    finally:
+        db.close()
+
+
+def _import_gpu_result(video_id: str) -> None:
+    from app.services import gpu_service
+
+    db = SessionLocal()
+    try:
+        video = db.get(Video, video_id)
+        if video is None or video.analyzed_at is not None or video.job_id is None:
+            return
+        result = gpu_service.queue().result(video.id)
+        if result is None or result.get("video_id") != video.id:
+            return
+        # 받은 결과 전체를 기록용으로 남긴다 (영상 삭제 때 같이 지워진다)
+        folder = results_root() / video.job_id
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+        rows = result["events"]
+        with _gpu_lock:
+            queued_at, claimed_at = _gpu_started.pop(video.id, [None, None])
+        start = claimed_at or queued_at  # 워커가 가져간 뒤(원본 받기 + 분석)부터. 폴링 간격만큼 오차
+        video.analysis_ms = int((time.monotonic() - start) * 1000) if start else None
+        video.linked_event_count = len(rows)
+        video.analyzed_at = datetime.now()
+        save_events(db, video, rows, source="model", job_id=video.job_id)
+        took = f"{video.analysis_ms / 1000:.0f}초" if video.analysis_ms is not None else "시간 모름"
+        print(f"[gpu] {video_id} 결과 받음 ({took}, 사건 {len(rows)}건, {result.get('device')}) → 클립 생성")
+        make_clips(db, video)
+    finally:
+        with _gpu_lock:
+            _gpu_importing.discard(video_id)
         db.close()
 
 

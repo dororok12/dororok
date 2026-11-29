@@ -15,5 +15,3 @@ venv/
 .vscode/
 .idea/
 
-# AI 워커 코드·가중치 (압축본에서 따로 받기)
-worker/

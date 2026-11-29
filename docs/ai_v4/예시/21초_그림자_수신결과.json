@@ -1,0 +1,9 @@
+{
+  "video_id": "1f7c1068-555c-4be0-bc99-f3eaeb632b43",
+  "source_sha256": "ad4ac833ba4dbe479921c69e3829f749938fa76114a109fd9d54eeb49b536bfc",
+  "frames": 1800,
+  "fps": 30.0,
+  "device": "cuda:0",
+  "last_frame_time_sec": 59.966667,
+  "events": []
+}

@@ -2,6 +2,7 @@
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -34,8 +35,34 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[startup] 조각 업로드 정리 실패: {e.__class__.__name__}: {e}")
     stop_cleanup = chunk_service.start_cleanup_loop()
+    stop_gpu_poll = None
+    if settings.analyzer.lower() == "real":  # GPU 워커 결과를 GPU_POLL_SEC마다 확인
+        from app.services import gpu_service
+        stop_gpu_poll = gpu_service.start_poll_loop(analysis_service.poll_gpu, settings.gpu_poll_sec)
     yield
     stop_cleanup.set()
+    if stop_gpu_poll is not None:
+        stop_gpu_poll.set()
+
+
+class UploadSizeLimit:
+    """POST /videos 본문을 받기 전에 Content-Length로 크기를 검사해 바로 413을 돌려준다.
+
+    (FastAPI는 파일 본문을 다 받은 뒤에야 핸들러를 부르므로, 큰 파일을 끝까지 받지 않게 여기서 막는다.
+    Content-Length가 없는 요청은 video_service.save_upload에서 받는 중에 검사한다)
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["method"] == "POST" and scope["path"] == f"{settings.api_prefix}/videos":
+            value = dict(scope["headers"]).get(b"content-length", b"")
+            # multipart 머리글 몫으로 1MB 여유를 둔다
+            if value.isdigit() and int(value) > (settings.max_upload_mb + 1) * 1024 * 1024:
+                response = JSONResponse({"detail": f"파일이 너무 큼 (최대 {settings.max_upload_mb}MB)"}, status_code=413)
+                return await response(scope, receive, send)
+        await self.app(scope, receive, send)
 
 
 app = FastAPI(
@@ -44,8 +71,14 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+app.add_middleware(UploadSizeLimit)
 app.include_router(videos.router, prefix=settings.api_prefix)
 app.include_router(uploads.router, prefix=settings.api_prefix)
+
+if settings.analyzer.lower() == "real":
+    # GPU PC 워커 전용 주소 /gpu/jobs/... (DOROROK_WORKER_TOKEN으로 인증, 앱에서는 쓰지 않음)
+    from app.services import gpu_service
+    app.mount("/gpu", gpu_service.worker_app())
 
 
 @app.get("/health", tags=["system"])

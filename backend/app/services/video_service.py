@@ -15,7 +15,7 @@ from app.models import Video
 from app.models.video import new_video_id
 from app.services import media
 
-ALLOWED_EXT = {".mp4", ".avi", ".mov", ".mkv"}  # real 분석기는 .mp4만 분석한다
+ALLOWED_EXT = {".mp4", ".avi", ".mov", ".mkv"}  # real(GPU 워커)은 .mp4만 분석한다
 
 
 class UploadError(Exception):
