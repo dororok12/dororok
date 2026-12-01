@@ -1,7 +1,23 @@
-# 백엔드 API 안내 (앱 연동용) · 0.6.0
+# 백엔드 API 안내 (앱 연동용) · 0.7.0
 
 서버를 띄운 뒤 **http://<서버주소>:8000/docs** 에서 모든 API를 직접 눌러볼 수 있습니다.
 모든 주소 앞에 `/api/v1`이 붙습니다.
+
+> ## 🗂️ 0.7.0: 회의 결정사항 반영 (탈퇴·카카오 로그인·영상보관함·자동 삭제·60개 제한·관리자)
+>
+> | 바뀐 점 | 앱에서 할 일 |
+> |---|---|
+> | **회원 탈퇴** `DELETE /auth/me` (본문 `{"password": "..."}`, 카카오 회원은 본문 없이) → `204`. 영상·클립 전부 삭제. 분석 중인 영상이 있으면 `409` | 탈퇴 버튼 → 성공하면 토큰 지우고 로그인 화면 |
+> | **비밀번호 변경** `PATCH /auth/me/password` `{current_password, new_password}` → `200`. 지금 비밀번호 틀리면 `401`, 카카오 회원은 `400` | 내 정보 화면의 비밀번호 변경 (카카오 회원에게는 숨기기) |
+> | **카카오 로그인** `POST /auth/kakao` `{access_token: 카카오 SDK 토큰}` → `/auth/login`과 같은 응답 + `is_new_user` | 카카오 SDK 로그인 후 받은 토큰을 그대로 보내기 |
+> | 회원 정보에 `role`(user/admin), `login_type`(email/kakao) 추가. 카카오 회원은 `email`이 `null`일 수 있음 | email `null` 처리 |
+> | **영상보관함** `GET /events` = 내 사건·클립 전체 (최신순, `total`·`items`) | 보관함을 이 목록으로. 기기에 영상 id 기억하던 코드는 이제 필요 없음 |
+> | **클립 3일 보관**: 사건마다 `clip_expires_at`. 지나면 클립과 사건이 서버에서 사라짐 | "OO일 뒤 삭제" 표시, 다운로드 안내 |
+> | **다운로드** `download_url` (= `clip_url` + `&download=1`, 저장 창이 뜸) | 다운로드 버튼에 사용 |
+> | **클립 삭제** `DELETE /events/{id}` → `204`. 만드는 중이면 `409` | 삭제 버튼 |
+> | **원본 자동 삭제**: 그 회원이 올린 영상이 전부 분석·클립까지 끝나 결과가 준비되고 10분 뒤, 그 회원의 원본을 지움 (클립은 남음). 영상 응답에 `source_deleted: true`. 그 뒤 다시 분석·클립 다시 만들기는 `409` | 표시만 (선택) |
+> | **업로드 60개 제한**: 올리는 중 + 분석 대기·분석 중인 영상이 60개면 새 업로드(`POST /uploads`, `POST /videos`)가 `429` | `detail` 표시, 앞 영상 분석이 끝나면 다시 |
+> | 관리자 API `/admin/*` (관리자 웹 전용, 아래 "7") | - |
 
 > ## 🎬 0.6.0: 사건 클립이 앞뒤 1분 영상까지 이어서 잘립니다 (전방 카메라만)
 >
@@ -42,8 +58,8 @@
 0. 회원가입 → 로그인 → `access_token` (이후 모든 요청에 Bearer)
 1. 영상 업로드 → `id` 받기. 응답의 `status`는 `queued`(분석 대기)
    - **전방 영상만**, 블랙박스 파일명 그대로 (`OWD_날짜_시각_F.mp4`). 이어진 1분 영상 여러 개는 **시간 순서대로** 올리면 클립이 가장 빨리 나옵니다
-   - 작은 파일: `POST /videos` 한 번에 (1번)
-   - 큰 파일·모바일 데이터: 조각 업로드 (1-B번). 끊겨도 이어 올릴 수 있음
+   - **앱은 조각 업로드(1-B번)만 사용합니다.** 끊겨도 이어 올릴 수 있음
+   - `POST /videos` 한 번에 올리기(1번)는 테스트·관리용 (Swagger `/docs`, 스크립트에서 빠르게 확인할 때)
 2. `GET /videos/{id}` 를 2~3초마다 조회 → `status`가 `done` 또는 `failed`가 될 때까지
 3. `GET /videos/{id}/events` 사건 목록 → 각 사건의 `clip_url`을 플레이어에 넣어 재생
 
@@ -69,8 +85,11 @@ Authorization: Bearer <access_token>
 |---|---|
 | `POST /auth/signup` | `{name, email, password}` → `201` `{user_id, name, email, created_at}`. 비밀번호 8자 이상. 이미 가입된 이메일 `409`. 이메일은 소문자로 저장(대소문자 무시) |
 | `POST /auth/login` | `{email, password}` → `{access_token, token_type:"bearer", expires_in, user:{user_id,name,email,created_at}}`. 틀리면 `401` `{"detail":"이메일 또는 비밀번호가 맞지 않아요."}` (이메일이 없는지 비밀번호가 틀렸는지 구분하지 않음) |
-| `GET /auth/me` | Bearer → 내 정보 `{user_id,name,email,created_at}` |
-| `POST /auth/password-reset/request` | `{email}` → `{expires_in: 300}`. **가입 여부와 상관없이 항상 같은 응답.** 가입된 이메일이면 6자리 인증번호를 만든다 (30초 안 재요청은 무시). *현재는 메일 발송이 없어 서버 로그에 `[auth] 비밀번호 재설정 인증번호 ...`로 찍힌다* |
+| `GET /auth/me` | Bearer → 내 정보 `{user_id,name,email,role,login_type,created_at}` |
+| `DELETE /auth/me` 🆕 | **회원 탈퇴.** 본문 `{password}` (이메일 가입 회원은 필수, 틀리면 `401` / 카카오로만 가입한 회원은 본문 없이). 영상·클립·분석 결과·업로드 중인 조각까지 전부 지움 → `204`. 분석 중인 영상이 있으면 `409` |
+| `POST /auth/kakao` 🆕 | **카카오 로그인.** `{access_token}` = 앱이 카카오 SDK 로그인으로 받은 **카카오** 액세스 토큰. 서버가 카카오에 확인(우리 앱에서 발급된 토큰인지까지) → `/auth/login`과 같은 응답 + `is_new_user`(방금 가입했으면 true). 처음이면 자동 가입. 카카오가 확인한 이메일이 이미 이메일로 가입돼 있으면 그 계정에 연결. 카카오 토큰 오류 `401`, 카카오 서버 오류 `502`, 서버 설정(`KAKAO_APP_ID`) 없음 `503` |
+| `PATCH /auth/me/password` 🆕 | **비밀번호 변경** (로그인한 상태). Bearer + `{current_password, new_password}` → `{message}`. 새 비밀번호 8자 이상. 지금 비밀번호가 틀리면 `401`, 새 비밀번호가 지금과 같으면 `400`, 카카오로만 가입한 회원(`login_type: "kakao"`)은 `400`. 쓰던 로그인 토큰은 그대로 유효 |
+| `POST /auth/password-reset/request` | `{email}` → `{expires_in: 300}`. **가입 여부와 상관없이 항상 같은 응답.** 가입된 이메일이면 6자리 인증번호를 만든다 (30초 안 재요청은 무시). 인증번호는 **메일로** 보낸다 (제목 `[도로록] 비밀번호 재설정 인증번호`, 유효 5분). 서버에 메일 설정(`SMTP_HOST`)이 없는 개발 환경에서는 서버 로그에 `[mail] ... 인증번호 이메일 → 123456`으로 찍힌다 |
 | `POST /auth/password-reset/verify` | `{email, code}` → `{verified:true}`. 틀림·만료·없는 이메일은 모두 `400` 같은 문구. 5번 틀리면 그 번호는 잠김(다시 요청). 번호는 소모되지 않음 |
 | `POST /auth/password-reset/confirm` | `{email, code, new_password}` → `{message}`. 번호는 1회용. 성공하면 새 비밀번호로 로그인 |
 
@@ -92,7 +111,11 @@ http://<서버>/api/v1/events/12/clip?sig=1795951614.0b4f3d...
 
 ---
 
-## 1. 영상 업로드
+## 1. 영상 업로드 (테스트용)
+
+> ⚠️ **테스트·관리용입니다. 앱에서는 쓰지 말고 [1-B. 조각(청크) 업로드](#1-b-조각청크-업로드--mp4만)만 사용하세요.**
+> 한 번에 올리기는 연결이 끊기면 처음부터 다시 올려야 하고, 모바일 데이터에서 큰 파일이 실패하기 쉽습니다.
+> 응답 형식(영상 정보)은 1-B의 ③ 완료 응답과 같아서, 아래 필드 설명은 두 방식에 모두 해당합니다.
 
 `POST /api/v1/videos` (multipart/form-data)
 
@@ -401,6 +424,45 @@ AI 분석에 걸린 전체 시간은 영상 응답(1·2번)의 `analysis_ms`에 
 ## 5. 클립 재생
 
 `GET /api/v1/events/{event_id}/clip?sig=...` → `video/mp4` (H.264/AAC). Range 요청을 지원해서 사건의 `clip_url`을 플레이어에 그대로 넣으면 됩니다. `clip_url`의 `sig`는 1시간 유효 (자세히는 "0. 로그인").
+
+클립 주소에 `&download=1`을 붙이면(`download_url`) 재생 대신 파일 저장으로 내려옵니다 (`Content-Disposition: attachment`).
+
+## 6. 영상보관함 · 클립 삭제 🆕 0.7.0
+
+| 주소 | 설명 |
+|---|---|
+| `GET /events` | 내 모든 영상의 사건을 **사건 시각 최신순**으로. `?clip_status=done`(클립 다 된 것만), `?type=RED_LIGHT`, `?limit=50&offset=0`. 응답 `{total, items:[사건...]}` (사건 형식은 4번과 같음) |
+| `DELETE /events/{id}` | 클립 파일과 사건 삭제 → `204`. 클립을 아직 만드는 중이면 `409`, 남의 사건 `404` |
+
+사건 응답에 새로 생긴 값:
+
+| 필드 | 설명 |
+|---|---|
+| `clip_expires_at` | 이 시각이 지나면 클립과 사건이 자동으로 지워짐 (클립을 만든 뒤 3일, `CLIP_RETENTION_DAYS`) |
+| `download_url` | 내려받기 주소 (`clip_url` + `&download=1`) |
+| `original_filename` | 사건이 나온 영상 파일 이름 |
+
+보고서(안전신문고 신고서 칸 채우기)는 앱이 사건 값(`occurred_at`, `type_label`, `reason_label`, `clip_offset_sec`, `download_url`)으로 만듭니다.
+
+### 서버 저장 공간 규칙
+- **원본 영상**: 회원 단위로, 그 회원이 올린 영상이 **전부** 분석과 클립까지 끝나 결과가 준비된 뒤에 지웁니다. ① 그 회원의 영상 중 분석 대기·분석 중인 것이 없고 ② 만드는 중인 클립(`pending`/`waiting`)이 없고 ③ 조각 업로드 중인 영상이 없고 ④ 마지막 영상이 끝난 지 10분(`SOURCE_KEEP_MIN`)이 지나면, 그 회원의 원본을 한꺼번에 지웁니다. 클립과 사건은 남습니다. 지운 뒤 영상 응답은 `source_deleted: true`이고, 다시 분석·클립 다시 만들기·사건 등록은 `409`입니다. 그 뒤에 올라온 이어지는 영상은 지워진 원본 없이 자기 영상만으로 클립을 자릅니다.
+- **클립**: 만든 뒤 3일 지나면 사건째 지웁니다. 원본도 없고 사건도 남지 않은 영상은 `GET /videos`에서도 사라집니다.
+- **업로드 수**: 한 회원이 올리는 중(조각 업로드) + 분석 대기·분석 중인 영상이 60개(`MAX_ACTIVE_UPLOADS`)면 `POST /uploads`·`POST /videos`가 `429` `"한 번에 60개까지 올릴 수 있어요. ..."`. 앞 영상들의 분석이 끝나면 다시 올릴 수 있습니다.
+
+## 7. 관리자 API 🆕 0.7.0 (관리자 웹 전용)
+
+`role=admin` 회원만 쓸 수 있습니다 (일반 회원 `403`). 처음 관리자는 서버 `.env`의 `ADMIN_EMAILS`에 이메일을 적고 서버를 다시 켜거나 그 회원이 다시 로그인하면 됩니다. 로그인은 일반 `/auth/login`을 그대로 쓰고, `user.role`이 `admin`인지 확인하면 됩니다.
+
+| 주소 | 설명 |
+|---|---|
+| `GET /admin/stats` | 회원 수, 관리자 수, 영상 상태별·사건 유형별·클립 상태별 개수, 원본이 남은 영상 수, 저장 공간(`uploads`/`clips` 바이트) |
+| `GET /admin/users` | 회원 목록 `?q=이름·이메일 검색&role=admin&limit&offset` → `{total, items}` (각 회원의 `video_count`, `event_count` 포함) |
+| `GET /admin/users/{id}` | 회원 상세 |
+| `PATCH /admin/users/{id}` | `{role: "user"|"admin"}` 역할 바꾸기. 자기 관리자 권한은 못 뺌(`400`) |
+| `DELETE /admin/users/{id}` | 강제 탈퇴 (영상·클립 전부 삭제). 분석 중이면 `409` |
+| `GET /admin/videos` | 전체 영상 `?status=&user_id=&limit&offset` (각 영상에 `user_id`, `user_email`) |
+| `DELETE /admin/videos/{id}` | 영상 강제 삭제 |
+| `GET /admin/events` | 전체 사건 `?type=&status=SUSPECTED&clip_status=&user_id=&limit&offset`. `clip_url`로 바로 재생. 관리자 토큰으로 `/events/{id}/clip`, `/events/{id}`도 열 수 있음 |
 
 ## 휴대폰에서 접속할 때
 

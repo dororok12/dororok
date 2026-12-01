@@ -45,6 +45,39 @@ class Settings(BaseSettings):
     password_reset_max_attempts: int = 5
     clip_url_ttl_sec: int = 3600           # 사건 clip_url 서명 주소의 유효 시간 (<video src>는 헤더를 못 보내서 주소에 서명을 넣는다)
 
+    # ===== 보관 기간·용량 관리 =====
+    # 분석이 끝난 원본 영상은 지우고 클립만 남긴다. 회원 단위로, 그 회원이 올린 영상이 전부
+    # 분석·클립까지 끝나고(조각 업로드 중인 것도 없고) 마지막 영상이 끝난 지 SOURCE_KEEP_MIN분이 지나면 지운다.
+    # false면 원본을 지우지 않는다.
+    delete_source_after_analysis: bool = True
+    source_keep_min: int = 10              # 마지막 결과가 준비된 뒤 원본을 남겨 두는 시간(분). 0이면 바로
+    clip_retention_days: int = 3           # 클립 보관 기간(일). 지나면 클립 파일과 사건을 지운다. 0이면 지우지 않는다
+    retention_poll_sec: int = 600          # 원본·클립 정리를 확인하는 간격(초)
+    # 한 회원이 동시에 올리는 중(조각 업로드)이거나 분석을 기다리는(queued/processing) 영상 수 한도
+    max_active_uploads: int = 60
+
+    # ===== 메일 발송 (비밀번호 재설정 인증번호) =====
+    # SMTP_HOST가 비어 있으면 메일을 보내지 않고 서버 로그에 인증번호를 찍는다 (개발용).
+    # Gmail 예: SMTP_HOST=smtp.gmail.com, SMTP_PORT=587, SMTP_SECURITY=starttls,
+    #           SMTP_USER=보내는 Gmail 주소, SMTP_PASSWORD=그 계정의 '앱 비밀번호'(16자, 2단계 인증 필요)
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_security: str = "starttls"        # starttls(보통 587) / ssl(보통 465) / none
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""                    # 보내는 사람 주소. 비우면 SMTP_USER
+    smtp_from_name: str = "도로록"          # 받는 사람에게 보이는 이름
+    smtp_timeout_sec: float = 10.0
+
+    # ===== 관리자 =====
+    # 여기 적은 이메일(쉼표 구분)로 가입한 회원은 서버를 켤 때·가입·로그인할 때 관리자(admin)가 된다
+    admin_emails: str = ""
+
+    # ===== 카카오 로그인 =====
+    # 카카오 개발자 콘솔 > 내 애플리케이션 > 앱 ID(숫자). 앱이 보낸 토큰이 우리 앱에서 발급된 것인지 확인한다.
+    # 비어 있으면 POST /auth/kakao 가 503을 돌려준다.
+    kakao_app_id: str = ""
+
     # 분석기 선택
     #   mock: 워커 없이 가짜 사건 1건을 만든다 (sample01 사건 JSON을 본뜬 것). 앱 연동·테스트용.
     #   real: 작업 큐에 넣고, GPU PC 워커(gpu_worker/review_worker.py)가 가져가 분석한 결과를 받는다.
@@ -64,6 +97,8 @@ class Settings(BaseSettings):
         if len(secret) < 32 or not secret.isascii() or any(c.isspace() for c in secret):
             raise ValueError("JWT_SECRET이 비었거나 짧음: 공백 없는 ASCII 32자 이상 랜덤 값을 .env에 넣으세요 "
                              "(만들기: python -c \"import secrets; print(secrets.token_urlsafe(48))\")")
+        if self.smtp_security.lower() not in ("starttls", "ssl", "none"):
+            raise ValueError("SMTP_SECURITY는 starttls / ssl / none 중 하나여야 함")
         if self.jwt_expire_days < 1:
             raise ValueError("JWT_EXPIRE_DAYS는 1 이상이어야 함")
         return self
@@ -71,6 +106,10 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip().rstrip("/") for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def admin_email_list(self) -> list[str]:
+        return [e.strip().lower() for e in self.admin_emails.split(",") if e.strip()]
 
     @property
     def dev_mode(self) -> bool:

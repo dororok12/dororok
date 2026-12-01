@@ -99,6 +99,13 @@ class EventOut(BaseModel):
                    {"video_id": "이 영상 UUID", "from_sec": 0.0, "to_sec": 46.833}]])
     processing_ms: int | None = Field(description="클립 생성 시간(ms)", examples=[2140])
     clip_error: str | None = Field(None, examples=[None])
+    clip_expires_at: datetime | None = Field(
+        None, description="이 시각이 지나면 클립과 사건이 서버에서 자동 삭제됨 (클립을 만든 뒤 3일)",
+        examples=["2026-12-04T12:45:10"])
+    download_url: str | None = Field(None, description="클립 내려받기 주소 (저장 창이 뜸, clip_status=done일 때)",
+                                     examples=["http://localhost:8000/api/v1/events/1/clip?sig=...&download=1"])
+    original_filename: str | None = Field(None, description="이 사건이 나온 영상 파일 이름",
+                                          examples=["OWD_20261125_124116_F.mp4"])
 
     # 예전 앱 코드가 깨지지 않게 남겨 둔 값 (새 코드에서는 위 필드를 쓰세요)
     violation_type: str = Field(description="[호환용] type을 소문자로 (red_light)", examples=["red_light"])
@@ -136,5 +143,13 @@ class VideoOut(BaseModel):
     event_count: int = Field(0, examples=[1])
     clips_done: int = Field(0, examples=[1])
     clips_waiting: int = Field(0, description="앞·뒤 영상을 기다리는 클립 수 (있으면 status는 processing)", examples=[0])
+    source_deleted: bool = Field(False, description="분석이 끝나 원본 영상을 지웠으면 true (클립은 남아 있음). "
+                                                    "이후 다시 분석·클립 다시 만들기는 안 됨")
     created_at: datetime
     updated_at: datetime
+
+
+class EventPage(BaseModel):
+    """GET /events 응답 (영상보관함)."""
+    total: int = Field(description="조건에 맞는 전체 사건 수", examples=[12])
+    items: list[EventOut]

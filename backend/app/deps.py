@@ -29,3 +29,10 @@ def get_current_user(creds: HTTPAuthorizationCredentials | None = Depends(_beare
     if creds is None or not creds.credentials:
         raise HTTPException(401, "로그인이 필요해요.", headers=_AUTH_HEADER)
     return user_from_token(db, creds.credentials)
+
+
+def get_admin_user(user: User = Depends(get_current_user)) -> User:
+    """관리자(role=admin)만. 일반 회원이면 403."""
+    if not user.is_admin:
+        raise HTTPException(403, "관리자만 쓸 수 있어요.")
+    return user

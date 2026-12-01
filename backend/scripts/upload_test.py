@@ -144,18 +144,18 @@ def main():
     # 2) 조각 전송
     t0 = time.perf_counter()
     stop = a.interrupt_at if a.interrupt_at is not None else n
-    print(f"\n[2] 조각 전송" + (f" (일부러 {stop}개 뒤 중단)" if stop < n else ""))
+    print("\n[2] 조각 전송" + (f" (일부러 {stop}개 뒤 중단)" if stop < n else ""))
     for i in range(min(stop, n)):
         r = send_chunk(base, uid, path, i, size)
         print(f"    {i + 1:>4}/{n}  {r['size']:,}바이트  (서버가 받은 조각 {r['received_count']}/{n})")
 
     if stop < n:
-        print(f"\n    -- 연결이 끊긴 상황이라고 가정 --")
+        print("\n    -- 연결이 끊긴 상황이라고 가정 --")
         st = call("GET", f"{base}/uploads/{uid}")
         missing = st["missing"]
         print(f"    GET /uploads/{{id}}: status={st['status']}, 받은 조각 {st['received_count']}/{n}, "
               f"남은 조각 {len(missing)}개 → {missing[:10]}{' ...' if len(missing) > 10 else ''}")
-        print(f"    남은 조각만 이어서 보냅니다")
+        print("    남은 조각만 이어서 보냅니다")
         for i in missing:
             r = send_chunk(base, uid, path, i, size)
             print(f"    {i + 1:>4}/{n}  {r['size']:,}바이트  (서버가 받은 조각 {r['received_count']}/{n})")

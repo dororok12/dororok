@@ -337,6 +337,8 @@ def make_clips(db: Session, video: Video) -> None:
             ev.clip_path, ev.clip_start_sec, ev.clip_end_sec = str(dst), p.start, p.end
             ev.clip_sources = [{"video_id": v.id, "from_sec": s, "to_sec": e} for v, s, e in p.pieces]
             ev.clip_status, ev.clip_error, ev.clip_wait_until = ClipStatus.DONE, None, None
+            if settings.clip_retention_days > 0:  # 클립은 만든 뒤 CLIP_RETENTION_DAYS일만 보관
+                ev.clip_expires_at = datetime.now() + timedelta(days=settings.clip_retention_days)
         except Exception as e:
             if not isinstance(e, media.MediaError):
                 print(f"[clips] {video.id} 사건 {ev.id} 예상 못 한 오류:\n{traceback.format_exc()}")

@@ -15,6 +15,9 @@ os.environ.update({
     "DOROROK_WORKER_TOKEN": "",
     "PUBLIC_BASE_URL": "http://testserver",
     "CLIP_WAIT_POLL_SEC": "0.2",
+    "SMTP_HOST": "",  # 메일은 보내지 않고 로그로 (인증번호를 로그에서 읽는다)
+    "DELETE_SOURCE_AFTER_ANALYSIS": "true",
+    "SOURCE_KEEP_MIN": "10",
 })
 
 import pytest  # noqa: E402

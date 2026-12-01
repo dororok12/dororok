@@ -1,5 +1,4 @@
 import re
-import time
 from datetime import datetime, timedelta, timezone
 
 import jwt
@@ -19,7 +18,8 @@ def test_signup_ok_and_email_lowercased(client):
     assert r.status_code == 201
     body = r.json()
     assert body["email"] == "hello.case@example.com"
-    assert set(body) == {"user_id", "name", "email", "created_at"}
+    assert set(body) == {"user_id", "name", "email", "role", "login_type", "created_at"}
+    assert body["role"] == "user" and body["login_type"] == "email"
     assert "password" not in str(body)
 
 
@@ -140,7 +140,7 @@ def test_password_reset_does_not_reveal_unknown_email(client, capsys):
     assert r.status_code == 200 and r.json() == {"expires_in": 300}
     assert _grab_code(capsys, "nobody@example.com") is None
     r = client.post(f"{API}/auth/password-reset/verify", json={"email": "nobody@example.com", "code": "123456"})
-    known = _signup(client, email="known@example.com")
+    _signup(client, email="known@example.com")
     r2 = client.post(f"{API}/auth/password-reset/verify", json={"email": "known@example.com", "code": "123456"})
     assert r.status_code == r2.status_code == 400 and r.json() == r2.json()
 
@@ -189,3 +189,82 @@ def test_password_reset_new_request_invalidates_old_code(client, capsys, monkeyp
 
 def test_health_and_existing_routes_still_work(client):
     assert client.get("/health").json()["status"] == "ok"
+
+
+def test_password_reset_code_sent_by_mail(client, monkeypatch):
+    """SMTP_HOST가 있으면 인증번호를 메일로 보낸다 (로그에는 번호를 남기지 않음)."""
+    import threading
+    from app.config import settings
+    from app.services import mail_service
+
+    sent = []
+    done = threading.Event()
+
+    class FakeSMTP:
+        def __init__(self, host, port, timeout=None):
+            sent.append(("connect", host, port))
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def starttls(self, context=None):
+            sent.append(("starttls",))
+
+        def login(self, user, password):
+            sent.append(("login", user))
+
+        def send_message(self, msg):
+            sent.append(("send", msg["To"], msg["Subject"], msg.get_content()))
+            done.set()
+
+    monkeypatch.setattr(settings, "smtp_host", "smtp.example.com")
+    monkeypatch.setattr(settings, "smtp_user", "bot@example.com")
+    monkeypatch.setattr(settings, "smtp_password", "app-password")
+    monkeypatch.setattr(mail_service.smtplib, "SMTP", FakeSMTP)
+
+    _signup(client, email="mail@example.com", password="oldpassword1")
+    r = client.post(f"{API}/auth/password-reset/request", json={"email": "mail@example.com"})
+    assert r.status_code == 200
+    assert done.wait(5)
+    assert ("connect", "smtp.example.com", 587) in sent and ("starttls",) in sent and ("login", "bot@example.com") in sent
+    _, to, subject, body = [s for s in sent if s[0] == "send"][0]
+    assert to == "mail@example.com" and "인증번호" in subject
+    code = re.search(r"\b(\d{6})\b", body).group(1)
+    r = client.post(f"{API}/auth/password-reset/verify", json={"email": "mail@example.com", "code": code})
+    assert r.status_code == 200
+
+
+def test_change_password(client):
+    _signup(client, email="change@example.com", password="oldpassword1")
+    token = client.post(f"{API}/auth/login", json={"email": "change@example.com", "password": "oldpassword1"}).json()["access_token"]
+    h = {"Authorization": f"Bearer {token}"}
+    url = f"{API}/auth/me/password"
+
+    assert client.patch(url, json={"current_password": "x", "new_password": "newpassword2"}).status_code == 401  # 로그인 필요
+    r = client.patch(url, headers=h, json={"current_password": "wrongpass1", "new_password": "newpassword2"})
+    assert r.status_code == 401 and r.json()["detail"] == "지금 비밀번호가 맞지 않아요."
+    r = client.patch(url, headers=h, json={"current_password": "oldpassword1", "new_password": "short"})
+    assert r.status_code == 422 and "8자" in r.json()["detail"]
+    r = client.patch(url, headers=h, json={"current_password": "oldpassword1", "new_password": "oldpassword1"})
+    assert r.status_code == 400
+
+    r = client.patch(url, headers=h, json={"current_password": "oldpassword1", "new_password": "newpassword2"})
+    assert r.status_code == 200, r.text
+    assert client.post(f"{API}/auth/login", json={"email": "change@example.com", "password": "oldpassword1"}).status_code == 401
+    assert client.post(f"{API}/auth/login", json={"email": "change@example.com", "password": "newpassword2"}).status_code == 200
+    assert client.get(f"{API}/auth/me", headers=h).status_code == 200  # 쓰던 토큰은 그대로
+
+
+def test_change_password_kakao_only_user(client, monkeypatch):
+    from app.config import settings
+    from app.services import kakao_service
+    monkeypatch.setattr(settings, "kakao_app_id", "12345")
+    monkeypatch.setattr(kakao_service, "fetch_profile",
+                        lambda t: {"kakao_id": "pw-change-1", "email": None, "nickname": "카카오"})
+    token = client.post(f"{API}/auth/kakao", json={"access_token": "t"}).json()["access_token"]
+    r = client.patch(f"{API}/auth/me/password", headers={"Authorization": f"Bearer {token}"},
+                     json={"current_password": "anything1", "new_password": "newpassword2"})
+    assert r.status_code == 400 and "카카오" in r.json()["detail"]

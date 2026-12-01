@@ -35,7 +35,7 @@ storage/         (git 제외)
 └── clips/<영상 UUID>/event_<n>.mp4  사건 클립
 ```
 
-## 전체 흐름 (0.6.0)
+## 전체 흐름 (0.7.0)
 
 ```
 로그인 (POST /auth/login → access_token, 이후 모든 요청에 Authorization: Bearer)
@@ -78,6 +78,7 @@ storage/         (git 제외)
    예전 `storage/videos`, `storage/clips` 폴더도 지워도 됩니다.
    **0.5.0(로그인 도입)에서 올라온 경우**: 개발용 DB는 위처럼 지우고 다시 띄우는 게 가장 쉽습니다. 지우기 싫으면 서버를 한 번 켠 뒤 `migrations/001_add_user_id.sql`을 실행합니다. `.env`에 `JWT_SECRET`(32자 이상, `.env.example` 참고)을 꼭 넣어야 서버가 켜집니다.
    **0.5.x에서 올라온 경우(0.6.0, 앞뒤 영상 이어 자르기)**: 마찬가지로 DB를 지우거나, `migrations/002_linked_clips.sql`을 실행합니다.
+   **0.6.x에서 올라온 경우(0.7.0, 탈퇴·카카오·관리자·자동 삭제)**: DB를 지우거나, `migrations/003_retention_admin_kakao.sql`을 실행합니다 (RDS도 같은 파일). `.env`에 `ADMIN_EMAILS`, `KAKAO_APP_ID`, `SMTP_*`(인증번호 메일) 등 새 설정은 `.env.example` 아래쪽을 보고 추가합니다.
 2. 가상환경과 패키지 (서버는 **프로젝트 루트의 `.venv` 하나**만 씁니다. GPU 워커는 `gpu_worker/.venv`를 따로 씁니다)
    ```
    cd <프로젝트 폴더>          (backend 폴더의 한 단계 위)

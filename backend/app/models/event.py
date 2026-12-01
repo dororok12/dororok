@@ -68,6 +68,7 @@ class Event(Base):
     clip_wait_until: Mapped[datetime | None] = mapped_column(DateTime)  # waiting일 때 이 시각까지 앞뒤 영상을 기다림
     processing_ms: Mapped[int | None] = mapped_column(Integer)   # 클립 생성에 걸린 시간
     clip_error: Mapped[str | None] = mapped_column(Text)
+    clip_expires_at: Mapped[datetime | None] = mapped_column(DateTime, index=True)  # 클립이 자동 삭제되는 시각 (만든 뒤 3일)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
     video: Mapped["Video"] = relationship(back_populates="events")  # noqa: F821

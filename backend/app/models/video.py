@@ -48,6 +48,8 @@ class Video(Base):
     linked_event_count: Mapped[int | None] = mapped_column(Integer)   # 워커가 보고한 사건 수
     analysis_ms: Mapped[int | None] = mapped_column(Integer)          # 분석에 걸린 시간
     analyzed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # 분석·클립이 끝나 원본 파일을 지운 시각 (용량 절약). 지운 뒤에는 다시 분석하거나 클립을 다시 만들 수 없다
+    source_deleted_at: Mapped[datetime | None] = mapped_column(DateTime)
 
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())

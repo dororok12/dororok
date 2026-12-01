@@ -403,7 +403,7 @@ $env:DOROROK_WORKER_TOKEN="<EC2 .env와 같은 값>"
 3. `sudo systemctl restart dororok` → `users`, `password_resets` 테이블이 자동으로 생깁니다.
 4. RDS에 `backend/migrations/001_add_user_id.sql`을 실행해 `videos`·`chunk_uploads`에 `user_id`를 추가하고 `external_id` 유일 제약을 바꿉니다. (기존 영상은 주인이 없어 앱에 안 보입니다. 파일 끝의 `UPDATE` 예시로 한 회원에게 넘길 수 있습니다.)
    - 아직 지워도 되는 데이터뿐이면 테이블을 지우고 서버를 다시 켜서 새로 만들어도 됩니다.
-5. 비밀번호 재설정 인증번호는 아직 메일이 아니라 **서버 로그**(`journalctl -u dororok | grep 인증번호`)에 찍힙니다. 운영에서 메일을 보내려면 `app/services/auth_service.py`의 `send_reset_code`를 SMTP로 바꿔야 합니다.
+5. 비밀번호 재설정 인증번호는 `.env`의 `SMTP_*`(0.7.0부터)로 메일을 보냅니다. `SMTP_HOST`가 비어 있으면 메일 대신 **서버 로그**(`journalctl -u dororok | grep 인증번호`)에 찍힙니다.
 6. 앱이 http가 아닌 `https://localhost`(Capacitor)에서 서버를 부르므로 `CORS_ORIGINS`에 그 주소가 있어야 합니다.
 
 ---
@@ -416,3 +416,20 @@ $env:DOROROK_WORKER_TOKEN="<EC2 .env와 같은 값>"
 4. `.env`에 (필요하면) `CLIP_WAIT_SEC=180` 추가. 없으면 기본 180초
 5. `sudo systemctl start dororok`
 6. 확인: 같은 회원으로 이어진 1분 전방 영상 2개(`OWD_..._F.mp4`)를 시간 순서대로 올리고, 앞 영상 끝쪽 사건의 `clip_sources`에 두 영상이 들어 있는지, `clip_offset_sec`가 30 근처인지 봅니다. `journalctl -u dororok | grep clips`에 `OWD_...[46.6~60.0] + OWD_...[0.0~16.8]` 처럼 이어 붙인 조각이 찍힙니다.
+
+---
+
+## 14. 탈퇴·카카오·관리자·자동 삭제·메일(0.7.0) 업데이트 절차
+
+1. 서버 끄기: `sudo systemctl stop dororok`
+2. 코드 받기 (새 패키지 없음)
+3. RDS에 `backend/migrations/003_retention_admin_kakao.sql` 실행 → `users.role`, `users.kakao_id`, `videos.source_deleted_at`, `events.clip_expires_at` 추가, 이메일·비밀번호 칸을 비워 둘 수 있게 바꿈
+4. `.env`에 `.env.example`의 0.7.0 항목 추가
+   - 꼭: `ADMIN_EMAILS`(관리자 이메일), `KAKAO_APP_ID`(카카오 로그인 쓸 때), `SMTP_*`(인증번호 메일)
+   - 기본값으로 충분: `DELETE_SOURCE_AFTER_ANALYSIS=true`, `SOURCE_KEEP_MIN=10`, `CLIP_RETENTION_DAYS=3`, `RETENTION_POLL_SEC=600`, `MAX_ACTIVE_UPLOADS=60`
+   - EC2 보안 그룹의 나가는 방향이 막혀 있다면 `kapi.kakao.com:443`(카카오 확인)과 SMTP 포트(587 또는 465)를 열어야 합니다
+5. `sudo systemctl start dororok`
+6. 확인
+   - `journalctl -u dororok | grep startup` 에 오류가 없는지
+   - 비밀번호 찾기 요청 → 메일 도착 (`journalctl -u dororok | grep mail` 에 `보냄` 또는 `보내기 실패` 사유)
+   - `ADMIN_EMAILS`의 회원으로 로그인 → `GET /auth/me`의 `role`이 `admin`

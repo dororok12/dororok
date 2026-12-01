@@ -11,9 +11,9 @@ from sqlalchemy.orm import Session
 
 from app import models  # noqa: F401  테이블 등록
 from app.config import chunks_root, clips_root, results_root, settings, uploads_root
-from app.db import Base, engine, get_db
-from app.routers import auth, uploads, videos
-from app.services import analysis_service, chunk_service
+from app.db import Base, SessionLocal, engine, get_db
+from app.routers import admin, auth, uploads, videos
+from app.services import analysis_service, auth_service, chunk_service, retention_service
 
 
 @asynccontextmanager
@@ -27,6 +27,14 @@ async def lifespan(app: FastAPI):
     for d in (uploads_root(), chunks_root(), results_root(), clips_root()):
         d.mkdir(parents=True, exist_ok=True)
     print(f"[startup] 분석기: {settings.analyzer}")
+    try:  # ADMIN_EMAILS에 적힌 회원을 관리자로
+        db = SessionLocal()
+        try:
+            auth_service.apply_admin_emails(db)
+        finally:
+            db.close()
+    except Exception as e:
+        print(f"[startup] 관리자 지정 실패: {e.__class__.__name__}: {e}")
     try:
         analysis_service.resume_unfinished()  # 서버가 분석 도중 꺼졌던 영상 이어서 처리
     except Exception as e:
@@ -39,6 +47,7 @@ async def lifespan(app: FastAPI):
         print(f"[startup] 조각 업로드 정리 실패: {e.__class__.__name__}: {e}")
     stop_cleanup = chunk_service.start_cleanup_loop()
     stop_clip_wait = analysis_service.start_clip_wait_loop()  # 앞뒤 영상을 기다리는 클립 다시 확인
+    stop_retention = retention_service.start_loop()  # 분석 끝난 원본·3일 지난 클립 정리 (RETENTION_POLL_SEC마다)
     stop_gpu_poll = None
     if settings.analyzer.lower() == "real":  # GPU 워커 결과를 GPU_POLL_SEC마다 확인
         from app.services import gpu_service
@@ -46,6 +55,7 @@ async def lifespan(app: FastAPI):
     yield
     stop_cleanup.set()
     stop_clip_wait.set()
+    stop_retention.set()
     if stop_gpu_poll is not None:
         stop_gpu_poll.set()
 
@@ -72,7 +82,7 @@ class UploadSizeLimit:
 
 app = FastAPI(
     title="블랙박스 교통법규 신고 도우미 API",
-    version="0.6.0",
+    version="0.7.0",
     lifespan=lifespan,
 )
 
@@ -82,7 +92,7 @@ app.add_middleware(UploadSizeLimit)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
-    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Range"],
     expose_headers=["Content-Range", "Accept-Ranges", "Content-Length", "Content-Disposition"],
     max_age=600,
@@ -101,7 +111,7 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
     if request.url.path.startswith(f"{settings.api_prefix}/auth"):
         err = exc.errors()[0] if exc.errors() else {}
         field = str(err.get("loc", ("",))[-1])
-        if field in ("password", "new_password"):
+        if field in ("password", "new_password", "current_password"):
             msg = "비밀번호는 8자 이상이어야 해요." if err.get("type") in ("string_too_short", "string_too_long") \
                 else "비밀번호를 입력해 주세요."
             if err.get("type") == "string_too_long":
@@ -116,6 +126,7 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
 app.include_router(auth.router, prefix=settings.api_prefix)
 app.include_router(videos.router, prefix=settings.api_prefix)
 app.include_router(uploads.router, prefix=settings.api_prefix)
+app.include_router(admin.router, prefix=settings.api_prefix)
 
 if settings.analyzer.lower() == "real":
     # GPU PC 워커 전용 주소 /gpu/jobs/... (DOROROK_WORKER_TOKEN으로 인증, 앱에서는 쓰지 않음)

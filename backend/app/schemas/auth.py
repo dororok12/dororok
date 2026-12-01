@@ -39,8 +39,20 @@ class LoginIn(BaseModel):
 class UserOut(BaseModel):
     user_id: int = Field(examples=[1])
     name: str = Field(examples=["하늘"])
-    email: str = Field(examples=["user@example.com"])
+    email: str | None = Field(description="카카오로 가입하며 이메일 제공에 동의하지 않았으면 null",
+                              examples=["user@example.com"])
+    role: str = Field("user", description="user(일반) / admin(관리자)", examples=["user"])
+    login_type: str = Field("email", description="email(이메일·비밀번호) / kakao(카카오로만 가입)", examples=["email"])
     created_at: datetime
+
+
+class KakaoLoginIn(BaseModel):
+    access_token: str = Field(min_length=1, max_length=2048, description="앱이 카카오 SDK 로그인으로 받은 액세스 토큰")
+
+
+class WithdrawIn(BaseModel):
+    password: str | None = Field(None, max_length=128,
+                                 description="비밀번호로 가입한 회원은 필수. 카카오로만 가입한 회원은 생략")
 
 
 class TokenOut(BaseModel):
@@ -48,6 +60,7 @@ class TokenOut(BaseModel):
     token_type: str = Field("bearer", examples=["bearer"])
     expires_in: int = Field(description="토큰 유효 시간(초)", examples=[604800])
     user: UserOut
+    is_new_user: bool = Field(False, description="카카오 로그인으로 방금 가입했으면 true (환영 화면 등에 사용)")
 
 
 class ResetRequestIn(BaseModel):
@@ -78,6 +91,12 @@ class ResetVerifyOut(BaseModel):
 
 class ResetConfirmIn(ResetVerifyIn):
     new_password: str = Field(min_length=8, max_length=128, description="새 비밀번호 (8자 이상)")
+
+
+class PasswordChangeIn(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128, description="지금 비밀번호", examples=["password123"])
+    new_password: str = Field(min_length=8, max_length=128, description="새 비밀번호 (8자 이상)",
+                              examples=["newpassword456"])
 
 
 class MessageOut(BaseModel):

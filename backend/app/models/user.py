@@ -7,14 +7,31 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db import Base
 
 
+class Role:
+    USER = "user"
+    ADMIN = "admin"
+    ALL = (USER, ADMIN)
+
+
 class User(Base):
     __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)  # 항상 소문자로 저장
+    # 항상 소문자로 저장. 카카오 회원은 이메일 제공에 동의하지 않았으면 null
+    email: Mapped[str | None] = mapped_column(String(255), unique=True, index=True)
     name: Mapped[str] = mapped_column(String(50))
-    password_hash: Mapped[str] = mapped_column(String(255))                   # argon2 해시
+    password_hash: Mapped[str | None] = mapped_column(String(255))            # argon2 해시. 카카오로만 가입했으면 null
+    role: Mapped[str] = mapped_column(String(20), default="user", server_default="user")  # user / admin
+    kakao_id: Mapped[str | None] = mapped_column(String(64), unique=True)     # 카카오 회원번호
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+    @property
+    def is_admin(self) -> bool:
+        return self.role == Role.ADMIN
+
+    @property
+    def login_type(self) -> str:
+        return "kakao" if self.kakao_id and not self.password_hash else "email"
 
 
 class PasswordReset(Base):

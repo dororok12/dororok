@@ -16,7 +16,7 @@ from app.routers.videos import _video_out
 from app.schemas.upload import ChunkOut, UploadOut, UploadStartIn
 from app.schemas.video import VideoOut
 from app.config import settings
-from app.services import analysis_service, chunk_service
+from app.services import analysis_service, chunk_service, upload_limit
 from app.services.chunk_service import UploadConflict, UploadNotFound
 from app.services.video_service import UploadError
 
@@ -47,7 +47,10 @@ def _upload_out(up: ChunkUpload) -> UploadOut:
 
 @router.post("", response_model=UploadOut, status_code=201, summary="① 조각 업로드 시작")
 def start_upload(body: UploadStartIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    """upload_id와 조각 크기(chunk_size), 조각 수(total_chunks)를 돌려준다."""
+    """upload_id와 조각 크기(chunk_size), 조각 수(total_chunks)를 돌려준다.
+
+    올리는 중 + 분석 대기·분석 중인 영상이 이미 MAX_ACTIVE_UPLOADS(기본 60)개면 429."""
+    upload_limit.check(db, user.id)
     try:
         up = chunk_service.start(db, body.filename, body.total_size, body.external_id, user.id)
     except UploadError as e:
