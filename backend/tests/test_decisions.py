@@ -1,5 +1,9 @@
 """회의 결정사항(0.7.0): 회원 탈퇴, 카카오 로그인, 영상보관함 목록, 클립 삭제·다운로드,
 원본 자동 삭제, 클립 3일 보관, 업로드 60개 제한, 관리자 API."""
+import io
+import json
+import urllib.error
+import urllib.parse
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -102,6 +106,63 @@ def test_kakao_login(client, monkeypatch, make_user):
     assert r["user"]["user_id"] == user["user_id"] and not r["is_new_user"]
     assert r["user"]["login_type"] == "email"  # 비밀번호도 있으니 이메일 로그인도 계속 된다
     assert client.post(f"{API}/auth/login", json={"email": user["email"], "password": password}).status_code == 200
+
+
+def test_kakao_login_with_code(client, monkeypatch):
+    """웹뷰 앱(카카오 JS SDK): {code, redirect_uri} → 서버가 REST API 키로 토큰 교환 → 로그인."""
+    monkeypatch.setattr(settings, "kakao_app_id", "")
+    monkeypatch.setattr(settings, "kakao_rest_api_key", "")
+    body = {"code": "c1", "redirect_uri": "https://localhost/oauth/kakao"}
+    assert client.post(f"{API}/auth/kakao", json=body).status_code == 503  # REST API 키 없음
+
+    monkeypatch.setattr(settings, "kakao_rest_api_key", "rest-key")
+    monkeypatch.setattr(settings, "kakao_client_secret", "sec")
+    sent = []
+
+    class Resp:
+        def __init__(self, data):
+            self.data = data
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return json.dumps(self.data).encode()
+
+    def fake_urlopen(req, timeout=None):
+        url = req.full_url
+        if url.endswith("/oauth/token"):
+            form = dict(urllib.parse.parse_qsl(req.data.decode()))
+            sent.append(form)
+            if form["code"] != "c1":
+                raise urllib.error.HTTPError(url, 400, "bad", {}, io.BytesIO(
+                    b'{"error":"invalid_grant","error_code":"KOE320"}'))
+            return Resp({"access_token": "kakao-at", "token_type": "bearer"})
+        assert req.headers["Authorization"] == "Bearer kakao-at"
+        if url.endswith("/v2/user/me"):
+            return Resp({"id": 777, "kakao_account": {"profile": {"nickname": "코드로"}}})
+        raise AssertionError(url)  # KAKAO_APP_ID가 없으면 access_token_info는 부르지 않는다
+
+    monkeypatch.setattr(kakao_service.urllib.request, "urlopen", fake_urlopen)
+
+    r = client.post(f"{API}/auth/kakao", json=body)
+    assert r.status_code == 200, r.text
+    assert r.json()["is_new_user"] and r.json()["user"]["name"] == "코드로"
+    assert sent[-1] == {"grant_type": "authorization_code", "client_id": "rest-key", "client_secret": "sec",
+                        "redirect_uri": "https://localhost/oauth/kakao", "code": "c1"}
+    # 같은 카카오 계정으로 다시 → 같은 회원
+    again = client.post(f"{API}/auth/kakao", json={**body, "redirect_uri": "http://localhost:5173/oauth/kakao"})
+    assert again.status_code == 200 and again.json()["user"]["user_id"] == r.json()["user"]["user_id"]
+
+    # 만료·재사용된 코드 401, 등록 안 된 redirect_uri 400, 형식 오류 422
+    assert client.post(f"{API}/auth/kakao", json={**body, "code": "used"}).status_code == 401
+    assert client.post(f"{API}/auth/kakao", json={**body, "redirect_uri": "https://evil.example/cb"}).status_code == 400
+    assert client.post(f"{API}/auth/kakao", json={"code": "c1"}).status_code == 422
+    assert client.post(f"{API}/auth/kakao", json={}).status_code == 422
+    assert client.post(f"{API}/auth/kakao", json={**body, "access_token": "x"}).status_code == 422
 
 
 # ---------- 영상보관함 목록 · 클립 삭제 · 다운로드 ----------

@@ -39,6 +39,9 @@ class Settings(BaseSettings):
     jwt_secret: str = ""
     jwt_expire_days: int = 7               # 로그인 유지 기간. 앱에 refresh 토큰이 없어 길게 둔다
     # 앱(Capacitor 웹뷰)·웹 개발 서버가 부르는 주소 허용 목록. 쉼표로 구분
+    # 사용자 웹사이트(프론트 npm run build 결과 dist 안의 파일)를 둘 폴더. 서버가 / 에서 내보낸다 (app/web.py).
+    # 폴더나 index.html이 없으면 웹사이트 기능은 꺼진 것과 같다
+    web_dist_dir: Path = Path("web")
     cors_origins: str = "https://localhost,http://localhost,capacitor://localhost,http://localhost:5173"
     # 비밀번호 재설정 인증번호: 유효 시간(초)과 틀려도 되는 횟수
     password_reset_expire_sec: int = 300
@@ -77,6 +80,14 @@ class Settings(BaseSettings):
     # 카카오 개발자 콘솔 > 내 애플리케이션 > 앱 ID(숫자). 앱이 보낸 토큰이 우리 앱에서 발급된 것인지 확인한다.
     # 비어 있으면 POST /auth/kakao 가 503을 돌려준다.
     kakao_app_id: str = ""
+    # 인가 코드 방식(앱이 카카오 JS SDK로 받은 code를 보냄)에 필요. 앱 키 화면의 "REST API 키".
+    # 비어 있으면 {code, redirect_uri} 요청이 503
+    kakao_rest_api_key: str = ""
+    # 카카오 로그인 > 보안 > Client Secret을 "사용함"으로 켰을 때만 넣는다
+    kakao_client_secret: str = ""
+    # 앱이 보낼 수 있는 redirect_uri 목록 (쉼표 구분). 카카오 콘솔 > 카카오 로그인 > Redirect URI와 같아야 한다
+    kakao_redirect_uris: str = ("http://localhost:5173/oauth/kakao,https://localhost/oauth/kakao,"
+                                "http://15.165.92.55:8000/oauth/kakao")
 
     # 분석기 선택
     #   mock: 워커 없이 가짜 사건 1건을 만든다 (sample01 사건 JSON을 본뜬 것). 앱 연동·테스트용.
@@ -106,6 +117,10 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip().rstrip("/") for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def kakao_redirect_uri_list(self) -> list[str]:
+        return [u.strip() for u in self.kakao_redirect_uris.split(",") if u.strip()]
 
     @property
     def admin_email_list(self) -> list[str]:

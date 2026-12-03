@@ -158,6 +158,12 @@ JWT_SECRET=<48자 이상 랜덤 값>
 JWT_EXPIRE_DAYS=7
 # 앱(Capacitor 웹뷰) 주소. 쉼표 구분. 배포 도메인에서 웹으로 열면 그 주소(https://...)도 추가
 CORS_ORIGINS=https://localhost,http://localhost,capacitor://localhost
+# 사용자 웹사이트 파일(프론트 dist 안의 파일)을 둘 폴더. 서버가 / 에서 내보낸다 (16번)
+WEB_DIST_DIR=web
+# 카카오 로그인 (인가 코드 방식). 앱 키 화면의 REST API 키, Client Secret은 켰을 때만
+KAKAO_REST_API_KEY=<REST API 키>
+KAKAO_CLIENT_SECRET=
+KAKAO_REDIRECT_URIS=http://localhost:5173/oauth/kakao,https://localhost/oauth/kakao,http://15.165.92.55:8000/oauth/kakao
 PASSWORD_RESET_EXPIRE_SEC=300
 PASSWORD_RESET_MAX_ATTEMPTS=5
 
@@ -433,3 +439,54 @@ $env:DOROROK_WORKER_TOKEN="<EC2 .env와 같은 값>"
    - `journalctl -u dororok | grep startup` 에 오류가 없는지
    - 비밀번호 찾기 요청 → 메일 도착 (`journalctl -u dororok | grep mail` 에 `보냄` 또는 `보내기 실패` 사유)
    - `ADMIN_EMAILS`의 회원으로 로그인 → `GET /auth/me`의 `role`이 `admin`
+
+---
+
+## 15. 방향지시등 관측 저장(0.7.1) 업데이트 절차
+
+새 테이블 2개(`turn_signal_observations`, `turn_signal_failures`)만 추가합니다. 기존 테이블·`.env`·패키지는 그대로입니다.
+
+1. 서버 끄기: `sudo systemctl stop dororok`
+2. 코드 받기 (새 패키지 없음, `.env` 변경 없음)
+3. RDS에 마이그레이션 실행 (EC2에서, 4번에서 설치한 `mysql-client` 사용)
+   ```bash
+   cd ~/dororok/backend        # 코드를 둔 위치에 맞게
+   mysql -h <RDS_엔드포인트> -P 3306 -u dororok -p dororok < migrations/004_turn_signal_observations.sql
+   # RDS가 SSL을 요구하면 (5번 "RDS가 SSL 연결을 요구하는 경우")
+   mysql -h <RDS_엔드포인트> -P 3306 -u dororok -p --ssl-ca=/home/ubuntu/rds-global-bundle.pem dororok < migrations/004_turn_signal_observations.sql
+   ```
+   - `CREATE TABLE IF NOT EXISTS`라서 두 번 실행해도 괜찮습니다. 실행하지 않아도 서버가 켜질 때 같은 테이블을 만들지만, 운영 DB는 파일로 남기는 쪽을 권장합니다.
+   - 확인: `mysql ... dororok -e "SHOW TABLES LIKE 'turn_signal%';"` → 2줄
+4. `sudo systemctl start dororok`
+5. 확인
+   - `curl -s http://127.0.0.1:8000/openapi.json | grep -o turn-signals` → 앱 조회 주소가 보이면 코드 반영됨
+   - 워커 주소(`ANALYZER=real`일 때만): 토큰 없이 `curl -s -X POST http://127.0.0.1:8000/gpu/jobs/$(printf '0%.0s' {1..32})/turn-signals` → `{"detail":"unauthorized"}`
+   - GPU 워커가 같은 관측을 두 번 보낸 뒤 행 수가 그대로인지:
+     ```bash
+     mysql ... dororok -e "SELECT video_id, scene_id, track_id, model_version, COUNT(*) FROM turn_signal_observations GROUP BY 1,2,3,4;"
+     ```
+
+---
+
+## 16. 사용자 웹사이트를 같은 서버에서 내보내기 (0.7.2)
+
+서버가 http뿐이라 웹사이트를 https 호스팅에 올리면 브라우저가 API 요청을 막습니다. 그래서 API 서버(`http://15.165.92.55:8000/`)가 웹사이트도 같이 내보냅니다.
+
+1. 코드 받기 후 `.env`에 추가 (없으면 기본값)
+   ```
+   WEB_DIST_DIR=web
+   KAKAO_REDIRECT_URIS=http://localhost:5173/oauth/kakao,https://localhost/oauth/kakao,http://15.165.92.55:8000/oauth/kakao
+   ```
+   `CORS_ORIGINS`에 `https://localhost`(Android 앱)가 있는지도 확인합니다.
+2. `sudo systemctl restart dororok`
+3. 프론트에게 받은 `dist` 폴더 **안의 파일**을 `backend/web/`에 넣습니다 (내 PC PowerShell에서)
+   ```powershell
+   scp -i <키.pem> -r .\dist\* ubuntu@15.165.92.55:~/dororok/backend/web/
+   ```
+   - 처음이면 EC2에서 `mkdir -p ~/dororok/backend/web` 먼저
+   - 새 빌드로 바꿀 때: EC2에서 `rm -rf ~/dororok/backend/web/*` 후 다시 복사 (예전 `assets/` 파일이 쌓이지 않게). 서버 재시작은 필요 없습니다
+   - `web/`은 빌드 결과라 git에 올리지 않습니다 (`.gitignore`)
+4. 확인
+   - 브라우저에서 `http://15.165.92.55:8000/` → 웹사이트, `http://15.165.92.55:8000/login` 새로고침 → 같은 웹사이트
+   - `curl -s http://127.0.0.1:8000/health` → JSON 그대로, `curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8000/api/v1/nope` → `404`
+5. 카카오 콘솔(프론트 담당): 플랫폼 > Web 사이트 도메인에 `http://15.165.92.55:8000`, 카카오 로그인 > Redirect URI에 `http://15.165.92.55:8000/oauth/kakao`

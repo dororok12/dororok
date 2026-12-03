@@ -46,13 +46,25 @@ def login(body: LoginIn, db: Session = Depends(get_db)):
 
 @router.post("/kakao", response_model=TokenOut, summary="카카오 로그인 (처음이면 자동 가입)")
 def kakao_login(body: KakaoLoginIn, db: Session = Depends(get_db)):
-    """앱이 카카오 SDK로 받은 **카카오 액세스 토큰**을 보내면, 서버가 카카오에 확인한 뒤 우리 access_token을 준다.
+    """두 가지 형식 중 하나로 보낸다.
 
-    응답은 /auth/login과 같다 (+ is_new_user). 카카오 토큰이 틀리거나 만료되면 401, 카카오 서버 오류면 502,
-    서버에 KAKAO_APP_ID가 없으면 503.
+    - **인가 코드** `{code, redirect_uri}` (카카오 JS SDK, 웹뷰 앱): 서버가 REST API 키로 코드를 토큰으로 바꾼다.
+      redirect_uri는 KAKAO_REDIRECT_URIS 목록에 있어야 한다 (없으면 400). 코드는 한 번만 쓸 수 있다.
+    - **액세스 토큰** `{access_token}`: 서버가 우리 앱(KAKAO_APP_ID)에서 발급된 토큰인지 확인한다.
+
+    응답은 /auth/login과 같다 (+ is_new_user). 둘 다 없거나 둘 다 있으면 422, 코드·토큰이 틀리거나 만료되면 401,
+    카카오 서버 오류면 502, 서버에 필요한 설정(KAKAO_REST_API_KEY / KAKAO_APP_ID)이 없으면 503.
     """
+    has_token, has_code = bool(body.access_token), bool(body.code)
+    if has_token == has_code:
+        raise HTTPException(422, "카카오 로그인 정보가 없어요. code와 redirect_uri(또는 access_token) 중 하나만 보내 주세요.")
     try:
-        user, created = kakao_service.login(db, body.access_token)
+        if has_code:
+            if not body.redirect_uri:
+                raise HTTPException(422, "redirect_uri를 같이 보내 주세요.")
+            user, created = kakao_service.login_with_code(db, body.code, body.redirect_uri)
+        else:
+            user, created = kakao_service.login(db, body.access_token)
     except AuthError as e:
         _raise(e)
     return TokenOut(access_token=create_access_token(user.id), token_type="bearer",

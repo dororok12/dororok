@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app import models  # noqa: F401  테이블 등록
 from app.config import chunks_root, clips_root, results_root, settings, uploads_root
 from app.db import Base, SessionLocal, engine, get_db
+from app import web
 from app.routers import admin, auth, uploads, videos
 from app.services import analysis_service, auth_service, chunk_service, retention_service
 
@@ -82,7 +83,7 @@ class UploadSizeLimit:
 
 app = FastAPI(
     title="블랙박스 교통법규 신고 도우미 API",
-    version="0.7.0",
+    version="0.7.2",
     lifespan=lifespan,
 )
 
@@ -130,7 +131,10 @@ app.include_router(admin.router, prefix=settings.api_prefix)
 
 if settings.analyzer.lower() == "real":
     # GPU PC 워커 전용 주소 /gpu/jobs/... (DOROROK_WORKER_TOKEN으로 인증, 앱에서는 쓰지 않음)
+    from app.routers import gpu_turn_signals
     from app.services import gpu_service
+    # 방향지시등 관측 저장 /gpu/jobs/<job>/turn-signals (워커 토큰 + 임대 확인). 아래 /gpu 마운트보다 먼저 등록해야 한다
+    app.include_router(gpu_turn_signals.router)
     app.mount("/gpu", gpu_service.worker_app())
 
 
@@ -143,3 +147,7 @@ def health(db: Session = Depends(get_db)):
     except Exception as e:  # DB가 꺼져 있어도 서버 자체는 응답한다
         db_status = f"error: {e.__class__.__name__}"
     return {"status": "ok", "db": db_status, "env": settings.app_env, "analyzer": settings.analyzer}
+
+
+# 사용자 웹사이트(프론트 dist)를 / 에서 내보낸다. 모든 API 주소를 등록한 뒤 맨 마지막에 둬야 한다 (app/web.py)
+web.mount(app)

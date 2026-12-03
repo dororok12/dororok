@@ -15,7 +15,7 @@ from app.config import gpu_queue_db, settings, uploads_root
 from app.gpu_dispatch.server import create_app
 from app.gpu_dispatch.store import Conflict, Queue
 
-__all__ = ["Conflict", "queue", "worker_app", "start_poll_loop"]
+__all__ = ["Conflict", "leased_job", "queue", "worker_app", "start_poll_loop"]
 
 
 @lru_cache(maxsize=1)
@@ -42,3 +42,21 @@ def start_poll_loop(poll_once, every_sec: float) -> threading.Event:
 
     threading.Thread(target=loop, name="gpu-poll", daemon=True).start()
     return stop
+
+
+def leased_job(job_id: str, lease_token: str) -> dict:
+    """작업 임대 확인 (/gpu/jobs/<job>/result 와 같은 규칙). 큐 코드는 고치지 않고 그 검사를 그대로 쓴다.
+
+    - 분석 중(running)이면 임대가 만료되지 않았어야 한다.
+    - 결과를 이미 낸(completed) 작업은 같은 lease_token으로 다시 보낼 수 있다.
+    - failed 작업, 다른 작업의 토큰, 만료된 임대는 Conflict.
+    돌려주는 값: job_id, upload_id, digest(원본 SHA-256), state, result(완료 결과 JSON 또는 None)
+    """
+    import json
+
+    q = queue()
+    with q._db() as db:
+        row = Queue._leased(db, job_id, lease_token, replay_state="completed")
+        out = {k: row[k] for k in ("job_id", "upload_id", "digest", "state")}
+        out["result"] = json.loads(row["result"]) if row["state"] == "completed" and row["result"] else None
+        return out

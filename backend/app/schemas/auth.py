@@ -47,7 +47,12 @@ class UserOut(BaseModel):
 
 
 class KakaoLoginIn(BaseModel):
-    access_token: str = Field(min_length=1, max_length=2048, description="앱이 카카오 SDK 로그인으로 받은 액세스 토큰")
+    """둘 중 하나로 보낸다: {access_token} 또는 {code, redirect_uri}."""
+    access_token: str | None = Field(None, max_length=2048, description="카카오 액세스 토큰 (네이티브 SDK 등)")
+    code: str | None = Field(None, max_length=2048, description="카카오 JS SDK가 준 인가 코드",
+                             examples=["kakao-authorization-code"])
+    redirect_uri: str | None = Field(None, max_length=512, description="인가 코드를 받을 때 앱이 쓴 리다이렉트 주소",
+                                     examples=["https://localhost/oauth/kakao"])
 
 
 class WithdrawIn(BaseModel):
