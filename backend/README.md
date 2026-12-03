@@ -79,6 +79,7 @@ storage/         (git 제외)
    예전 `storage/videos`, `storage/clips` 폴더도 지워도 됩니다.
    **0.5.0(로그인 도입)에서 올라온 경우**: 개발용 DB는 위처럼 지우고 다시 띄우는 게 가장 쉽습니다. 지우기 싫으면 서버를 한 번 켠 뒤 `migrations/001_add_user_id.sql`을 실행합니다. `.env`에 `JWT_SECRET`(32자 이상, `.env.example` 참고)을 꼭 넣어야 서버가 켜집니다.
    **0.5.x에서 올라온 경우(0.6.0, 앞뒤 영상 이어 자르기)**: 마찬가지로 DB를 지우거나, `migrations/002_linked_clips.sql`을 실행합니다.
+   **0.7.x에서 올라온 경우(0.7.3, 분석 대기 영상 취소)**: DB·`.env` 변경 없음. 코드만 바꾸고 서버를 다시 켜면 됩니다.
    **0.7.0에서 올라온 경우(0.7.1, 방향지시등 관측)**: 서버를 켜면 새 테이블 2개가 자동으로 생깁니다. 직접 만들려면 `migrations/004_turn_signal_observations.sql`을 실행합니다 (아래 "방향지시등 관측" 참고).
    **0.6.x에서 올라온 경우(0.7.0, 탈퇴·카카오·관리자·자동 삭제)**: DB를 지우거나, `migrations/003_retention_admin_kakao.sql`을 실행합니다 (RDS도 같은 파일). `.env`에 `ADMIN_EMAILS`, `KAKAO_APP_ID`, `SMTP_*`(인증번호 메일) 등 새 설정은 `.env.example` 아래쪽을 보고 추가합니다.
 2. 가상환경과 패키지 (서버는 **프로젝트 루트의 `.venv` 하나**만 씁니다. GPU 워커는 `gpu_worker/.venv`를 따로 씁니다)

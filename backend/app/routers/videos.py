@@ -150,13 +150,26 @@ def remake_clips(video_id: str, db: Session = Depends(get_db), user: User = Depe
     return _video_out(video)
 
 
-@router.delete("/videos/{video_id}", status_code=204, summary="영상과 클립 삭제")
+BUSY_DELETE_MESSAGE = "분석 중이라 지금은 지울 수 없어요. 분석이 끝난 뒤 삭제할 수 있어요."
+
+
+@router.delete("/videos/{video_id}", status_code=204, summary="영상 삭제 / 분석 대기 중 영상 취소")
 def delete_video(video_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """원본·클립·분석 결과·사건을 모두 지운다.
+
+    - **분석 대기(`queued`)**: 분석을 취소하고 지운다 (대기열에서도 빠짐) → `204`
+    - **분석 중(`processing`)**, 또는 취소 요청 직전에 분석이 시작됨 → `409`
+    - 앞·뒤 영상이 이 영상으로 클립을 만드는 중 → `409`
+    """
     video = _video_or_404(db, video_id, user)
-    if video.status in VideoStatus.BUSY:
-        raise HTTPException(409, "분석 중에는 지울 수 없음. 끝난 뒤 다시 시도")
+    if video.status == VideoStatus.PROCESSING:
+        raise HTTPException(409, BUSY_DELETE_MESSAGE)
     if analysis_service.clip_dependents_busy(db, video):
         raise HTTPException(409, "앞뒤 영상의 사건 클립을 만드는 데 이 영상이 필요해요. 클립이 다 만들어진 뒤 다시 시도해 주세요.")
+    if video.status == VideoStatus.QUEUED:
+        if not analysis_service.cancel_queued(db, video):
+            raise HTTPException(409, BUSY_DELETE_MESSAGE)
+        return
     video_service.delete_video(db, video)
 
 

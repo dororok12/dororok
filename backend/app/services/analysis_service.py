@@ -2,7 +2,11 @@
 
 영상 상태(Video.status) 변화
     uploaded ─(분석 요청)→ queued ─(작업 시작)→ processing ─┬→ done   (사건 0건이어도 done)
-                                                            └→ failed (error에 사유 코드)
+                                │                           └→ failed (error에 사유 코드)
+                                └─(사용자 취소: DELETE /videos/{id})→ 영상 삭제   (cancel_queued 참고)
+
+queued → processing 은 _start_if_queued()의 조건부 UPDATE 한 번으로만 바뀐다. 취소도 같은 행을
+조건부 UPDATE(queued일 때만)로 먼저 잡으므로, 작업 스레드와 취소 요청 중 하나만 이긴다.
 
 분석은 무거워서 웹 요청 안에서 돌리지 않는다. 서버 안의 작업 스레드 1개가 대기열(queue)에서
 하나씩 꺼내 처리한다. 그래서 여러 영상을 올려도 한 번에 하나씩만 분석된다.
@@ -120,16 +124,26 @@ def resume_unfinished() -> None:
 
 # ---------- 작업 ----------
 
+def _start_if_queued(db: Session, video_id: str) -> bool:
+    """queued → processing 을 조건부 UPDATE로 바꾼다. 그사이 취소됐으면(행 없음·상태 바뀜) False."""
+    n = (db.query(Video).filter(Video.id == video_id, Video.status == VideoStatus.QUEUED)
+         .update({Video.status: VideoStatus.PROCESSING}, synchronize_session=False))
+    db.commit()
+    return n == 1
+
+
 def run_analysis(video_id: str) -> None:
     db = SessionLocal()
     try:
         video = db.get(Video, video_id)
-        if video is None:  # 대기 중에 삭제됨
+        if video is None or video.status != VideoStatus.QUEUED:  # 대기 중에 취소·삭제됨
             return
         if _gpu_mode():
             _send_to_gpu(db, video)
             return
-        video.status = VideoStatus.PROCESSING
+        if not _start_if_queued(db, video_id):  # 바로 직전에 취소됨
+            return
+        db.refresh(video)
         video.analyzed_at = None  # 분석이 끝나야 채워진다. 재시작 때 '분석 끝남' 표시로 쓴다
         db.commit()
         print(f"[analysis] {video_id} 분석 시작 ({settings.analyzer})")
@@ -266,6 +280,8 @@ def _import_gpu_result(video_id: str) -> None:
 def _clips_job(video_id: str) -> None:
     db = SessionLocal()
     try:
+        if not _start_if_queued(db, video_id):  # 대기 중에 취소·삭제됨
+            return
         video = db.get(Video, video_id)
         if video is not None:
             make_clips(db, video)
@@ -398,6 +414,48 @@ def _waiting_clips_job(video_id: str) -> None:
     finally:
         with _gpu_lock:
             _clip_scheduled.discard(video_id)
+
+
+# ---------- 대기 중 취소 ----------
+
+CANCELLING = "cancelled"  # 취소 처리 중 잠깐 쓰는 error 값 (삭제가 끝나면 행이 사라진다)
+
+
+def cancel_queued(db: Session, video: Video) -> bool:
+    """분석 대기(queued) 영상을 취소하고 원본·클립·결과·영상 행을 지운다.
+
+    작업 스레드나 GPU 워커가 먼저 가져갔으면(processing 또는 GPU 큐 running/completed) 아무것도 바꾸지 않고 False.
+    1) videos 행을 queued일 때만 failed/cancelled로 조건부 UPDATE → 작업 스레드의 _start_if_queued와 경쟁해도 하나만 이김
+    2) (ANALYZER=real) GPU 큐에서 queued 작업 제거. claim()과 같은 쓰기 잠금이라 워커와 경쟁해도 하나만 이김.
+       워커가 이미 가져갔으면 1)을 되돌리고 False
+    3) 파일과 행 삭제 → 업로드 한도(MAX_ACTIVE_UPLOADS) 계산에서 바로 빠진다
+    4) (real) 2)와 3) 사이에 작업 스레드가 큐에 넣었을 수 있어 한 번 더 지운다
+    """
+    vid = video.id
+    gpu = _gpu_mode() and video.analyzed_at is None  # 클립만 다시 만드는 대기는 GPU 큐와 상관없음
+    n = (db.query(Video).filter(Video.id == vid, Video.status == VideoStatus.QUEUED)
+         .update({Video.status: VideoStatus.FAILED, Video.error: CANCELLING}, synchronize_session=False))
+    db.commit()
+    if n != 1:
+        db.expire(video)
+        return False
+    if gpu:
+        from app.services import gpu_service
+        if gpu_service.cancel_queued(vid) in ("running", "completed"):
+            (db.query(Video).filter(Video.id == vid, Video.error == CANCELLING)
+             .update({Video.status: VideoStatus.QUEUED, Video.error: None}, synchronize_session=False))
+            db.commit()
+            db.refresh(video)
+            return False
+    db.refresh(video)
+    from app.services import video_service
+    video_service.delete_video(db, video)
+    if gpu:
+        gpu_service.cancel_queued(vid)
+        with _gpu_lock:
+            _gpu_started.pop(vid, None)
+    print(f"[analysis] {vid} 대기 중 취소 → 삭제")
+    return True
 
 
 def clip_dependents_busy(db: Session, video: Video) -> bool:

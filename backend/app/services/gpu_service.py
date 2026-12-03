@@ -15,7 +15,7 @@ from app.config import gpu_queue_db, settings, uploads_root
 from app.gpu_dispatch.server import create_app
 from app.gpu_dispatch.store import Conflict, Queue
 
-__all__ = ["Conflict", "leased_job", "queue", "worker_app", "start_poll_loop"]
+__all__ = ["Conflict", "cancel_queued", "leased_job", "queue", "worker_app", "start_poll_loop"]
 
 
 @lru_cache(maxsize=1)
@@ -60,3 +60,23 @@ def leased_job(job_id: str, lease_token: str) -> dict:
         out = {k: row[k] for k in ("job_id", "upload_id", "digest", "state")}
         out["result"] = json.loads(row["result"]) if row["state"] == "completed" and row["result"] else None
         return out
+
+
+def cancel_queued(upload_id: str) -> str | None:
+    """워커가 아직 안 가져간 작업을 큐에서 지운다 (영상 취소용).
+
+    claim()과 같은 BEGIN IMMEDIATE 쓰기 잠금 안에서 보고 지우므로, 워커가 동시에 가져가려 해도 둘 중 하나만 된다.
+    돌려주는 값
+        None        큐에 작업 없음 (아직 안 넣었거나 이미 지움)
+        "removed"   queued(또는 다시 넣기 전 failed) 작업을 지움
+        "running"/"completed"  워커가 이미 가져갔거나 결과를 냄 → 지우지 않음
+    """
+    q = queue()
+    with q._db(write=True) as db:
+        row = db.execute("SELECT state FROM gpu_jobs WHERE upload_id=?", (upload_id,)).fetchone()
+        if row is None:
+            return None
+        if row["state"] in ("queued", "failed"):
+            db.execute("DELETE FROM gpu_jobs WHERE upload_id=? AND state=?", (upload_id, row["state"]))
+            return "removed"
+        return row["state"]
