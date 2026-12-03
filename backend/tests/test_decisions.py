@@ -281,6 +281,37 @@ def test_source_not_deleted_when_disabled(client, done_video, monkeypatch):
     assert (settings.storage_dir / "uploads" / done_video.vid).exists()
 
 
+def test_failed_source_kept_for_retry(client, done_video, monkeypatch):
+    """분석이 실패한 영상의 원본은 다시 분석할 수 있게 자동 삭제하지 않는다 (FAILED_SOURCE_KEEP_DAYS=0: 무기한)."""
+    d = done_video
+    src = settings.storage_dir / "uploads" / d.vid
+    _db_update(Video, d.vid, status="failed", error="analysis_failed", updated_at=datetime.now() - timedelta(days=30))
+    retention_service.run_once()
+    assert src.exists()
+    assert client.get(f"{API}/videos/{d.vid}", headers=d.headers).json()["source_deleted"] is False
+
+    # 보관 기간을 정하면 실패한 지 그만큼 지난 원본만 지운다
+    monkeypatch.setattr(settings, "failed_source_keep_days", 7)
+    _db_update(Video, d.vid, updated_at=datetime.now() - timedelta(days=6))
+    retention_service.run_once()
+    assert src.exists()
+    monkeypatch.setattr(settings, "failed_source_keep_days", 0)
+
+    # 원본이 남아 있으니 다시 분석할 수 있다
+    assert client.post(f"{API}/videos/{d.vid}/analyze", headers=d.headers).status_code == 202
+    assert wait_done(client, d.headers, d.vid)["status"] == "done"
+
+
+def test_failed_source_deleted_after_keep_days(client, done_video, monkeypatch):
+    d = done_video
+    src = settings.storage_dir / "uploads" / d.vid
+    monkeypatch.setattr(settings, "failed_source_keep_days", 7)
+    _db_update(Video, d.vid, status="failed", error="analysis_failed", updated_at=datetime.now() - timedelta(days=8))
+    retention_service.run_once()
+    assert not src.exists()
+    assert client.get(f"{API}/videos/{d.vid}", headers=d.headers).json()["source_deleted"] is True
+
+
 # ---------- 업로드 개수 제한 ----------
 
 def test_upload_limit(client, make_user, monkeypatch):

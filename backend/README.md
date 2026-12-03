@@ -7,6 +7,7 @@ FastAPI + MariaDB. 담당: 최규섭
 ```
 app/
 ├── main.py      서버 입구, 라우터 등록, /health
+├── web.py       사용자 웹사이트(프론트 dist, WEB_DIST_DIR)를 / 에서, 관리자 웹을 /admin/ 에서 내보내기
 ├── config.py    .env 설정 읽기
 ├── db.py        MariaDB 연결 (EC2에서는 RDS MySQL)
 ├── security.py  비밀번호 해시, JWT, 클립 주소 서명
@@ -15,7 +16,11 @@ app/
 ├── schemas/     요청·응답 JSON 형식
 ├── routers/     API 주소 (auth, videos, uploads, admin, gpu_turn_signals. 요청 받기만, 로직 없음)
 ├── services/    실제 처리
-│   ├── auth_service.py      회원가입·로그인·비밀번호 재설정
+│   ├── auth_service.py      회원가입·로그인·비밀번호 변경·재설정·탈퇴·관리자 지정(ADMIN_EMAILS)
+│   ├── kakao_service.py     카카오 로그인 (인가 코드·액세스 토큰 확인, 처음이면 가입)
+│   ├── mail_service.py      비밀번호 재설정 인증번호 메일 (SMTP 미설정이면 서버 로그에 출력)
+│   ├── retention_service.py 원본 자동 삭제(회원 영상이 전부 끝난 뒤)·클립 보관 기간(3일) 정리
+│   ├── upload_limit.py      회원당 동시 업로드·분석 대기 영상 수 한도 (MAX_ACTIVE_UPLOADS)
 │   ├── video_service.py     업로드 저장·삭제
 │   ├── chunk_service.py     조각 업로드 (시작·조각 저장·합치기·24시간 정리)
 │   ├── analysis_service.py  분석 대기열 → 사건 저장(중복 방지) → 클립 생성
@@ -29,6 +34,8 @@ app/
     ├── mock.py              가짜 분석기 (워커 없이 사건 1건 생성)
     ├── linked_events.py     linked_events.jsonl 읽기, 컬럼 변환, 중복 방지 키
     └── fixtures/            sample01 사건 JSON (mock이 사용)
+admin/           관리자 웹 (index.html·admin.js·admin.css, 빌드 없음, git 포함) → /admin/
+web/             사용자 웹사이트 빌드 결과 (git 제외, 서버에 직접 복사) → /
 storage/         (git 제외)
 ├── uploads/<영상 UUID>/source.mp4   원본
 ├── chunks/<업로드 UUID>/<n>.part     조각 업로드 임시 (완료되면 지워짐)
@@ -79,6 +86,7 @@ storage/         (git 제외)
    예전 `storage/videos`, `storage/clips` 폴더도 지워도 됩니다.
    **0.5.0(로그인 도입)에서 올라온 경우**: 개발용 DB는 위처럼 지우고 다시 띄우는 게 가장 쉽습니다. 지우기 싫으면 서버를 한 번 켠 뒤 `migrations/001_add_user_id.sql`을 실행합니다. `.env`에 `JWT_SECRET`(32자 이상, `.env.example` 참고)을 꼭 넣어야 서버가 켜집니다.
    **0.5.x에서 올라온 경우(0.6.0, 앞뒤 영상 이어 자르기)**: 마찬가지로 DB를 지우거나, `migrations/002_linked_clips.sql`을 실행합니다.
+   **0.8.0에서 올라온 경우(0.8.1, 실패한 영상의 원본 남기기)**: DB 변경 없음. 실패한 영상의 원본을 기한 두고 지우려면 `.env`에 `FAILED_SOURCE_KEEP_DAYS`(일, 기본 0 = 무기한 보관)를 넣습니다.
    **0.7.x에서 올라온 경우(0.8.0, 관리자 웹 `/admin/`)**: DB·`.env` 변경 없음. 코드만 바꾸고 서버를 다시 켜면 됩니다. 관리자 웹은 `http://localhost:8000/admin/` (docs/API.md "7").
    **0.7.x에서 올라온 경우(0.7.3, 분석 대기 영상 취소)**: DB·`.env` 변경 없음. 코드만 바꾸고 서버를 다시 켜면 됩니다.
    **0.7.0에서 올라온 경우(0.7.1, 방향지시등 관측)**: 서버를 켜면 새 테이블 2개가 자동으로 생깁니다. 직접 만들려면 `migrations/004_turn_signal_observations.sql`을 실행합니다 (아래 "방향지시등 관측" 참고).

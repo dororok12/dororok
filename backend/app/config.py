@@ -54,6 +54,10 @@ class Settings(BaseSettings):
     # false면 원본을 지우지 않는다.
     delete_source_after_analysis: bool = True
     source_keep_min: int = 10              # 마지막 결과가 준비된 뒤 원본을 남겨 두는 시간(분). 0이면 바로
+    # 분석이 실패(failed)한 영상의 원본은 다시 분석할 수 있게 자동 삭제하지 않는다.
+    # 0이면 무기한 보관 (회원이 DELETE /videos/{id}로, 관리자가 관리자 웹에서 지울 수 있다).
+    # 1 이상이면 실패한 지 이만큼(일) 지난 원본은 위 조건을 지켜 지운다
+    failed_source_keep_days: int = 0
     clip_retention_days: int = 3           # 클립 보관 기간(일). 지나면 클립 파일과 사건을 지운다. 0이면 지우지 않는다
     retention_poll_sec: int = 600          # 원본·클립 정리를 확인하는 간격(초)
     # 한 회원이 동시에 올리는 중(조각 업로드)이거나 분석을 기다리는(queued/processing) 영상 수 한도

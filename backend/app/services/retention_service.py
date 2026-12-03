@@ -6,6 +6,8 @@
     2) 그 회원의 사건 중 클립을 만드는 중(pending/waiting)인 것이 없다
     3) 그 회원이 지금 조각 업로드 중인 영상이 없다 (곧 올라올 다음 영상이 앞 영상의 원본을 쓸 수 있음)
     4) 그 회원의 마지막 영상이 끝난 지 SOURCE_KEEP_MIN(기본 10분)이 지났다 (앱이 결과를 받아 갈 여유)
+    5) 분석이 실패(failed)한 영상은 다시 분석할 수 있게 원본을 남긴다.
+       FAILED_SOURCE_KEEP_DAYS가 1 이상이면 실패한 지 그만큼 지난 뒤에만 지운다 (기본 0 = 무기한 보관)
     → 원본 폴더(uploads/<id>)만 지우고 videos 행과 클립은 남긴다 (source_deleted_at 기록)
     (분석 요청 전(uploaded) 영상은 '진행 중'으로 보지 않고 그대로 둔다. 분석 전이라 지우지도 않는다)
 
@@ -59,11 +61,20 @@ def user_finished_at(db: Session, user_id: int | None, now: datetime, uploading:
     return last
 
 
+def _failed_source_expired(video: Video, now: datetime) -> bool:
+    """실패한 영상의 원본 보관 기간(FAILED_SOURCE_KEEP_DAYS)이 지났는지. 0 이하면 무기한 보관이라 늘 False."""
+    days = settings.failed_source_keep_days
+    failed_at = video.updated_at or video.created_at
+    return days > 0 and failed_at is not None and now - failed_at >= timedelta(days=days)
+
+
 def source_deletable(db: Session, video: Video, now: datetime, uploading: set[int],
                      finished: dict | None = None) -> bool:
     """이 영상의 원본을 지워도 되는지. finished는 회원별 user_finished_at 결과를 담아 두는 곳(한 번 정리 동안 재사용)."""
     if video.source_deleted_at is not None or video.status not in (VideoStatus.DONE, VideoStatus.FAILED):
         return False
+    if video.status == VideoStatus.FAILED and not _failed_source_expired(video, now):
+        return False  # 실패한 영상은 다시 분석할 수 있게 원본을 남긴다
     if finished is None:
         finished = {}
     if video.user_id not in finished:
