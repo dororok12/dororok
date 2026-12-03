@@ -9,13 +9,19 @@
     이 파일의 폴러가 몇 초마다 큐 상태를 보고 사건 저장·클립 생성을 작업 스레드에 넘긴다
 """
 import threading
+import time
 from functools import lru_cache
 
 from app.config import gpu_queue_db, settings, uploads_root
 from app.gpu_dispatch.server import create_app
 from app.gpu_dispatch.store import Conflict, Queue
 
-__all__ = ["Conflict", "cancel_queued", "leased_job", "queue", "worker_app", "start_poll_loop"]
+__all__ = ["Conflict", "cancel_queued", "leased_job", "queue", "worker_app", "start_poll_loop", "worker_last_seen",
+           "job_counts"]
+
+# GPU 워커가 마지막으로 /gpu 에 접속한 시각 (time.time()). 토큰이 맞은 요청만 센다.
+# 서버 프로세스 메모리에만 두므로 서버를 다시 켜면 워커가 다시 접속할 때까지 None (워커는 몇 초마다 작업을 확인한다)
+_last_seen: float | None = None
 
 
 @lru_cache(maxsize=1)
@@ -25,8 +31,36 @@ def queue() -> Queue:
 
 
 def worker_app():
-    """/gpu 에 마운트할 워커 전용 ASGI 앱. 토큰이 32자 미만이면 ValueError."""
-    return create_app(queue(), settings.dororok_worker_token)
+    """/gpu 에 마운트할 워커 전용 ASGI 앱. 토큰이 32자 미만이면 ValueError.
+
+    받은 앱은 고치지 않고 감싸서, 토큰이 맞은 요청(응답이 401이 아닌 것)마다 접속 시각을 적는다 (관리자 대기열 화면용).
+    """
+    inner = create_app(queue(), settings.dororok_worker_token)
+
+    async def app(scope, receive, send):
+        if scope["type"] != "http":
+            return await inner(scope, receive, send)
+
+        async def send_and_mark(message):
+            global _last_seen
+            if message["type"] == "http.response.start" and message["status"] != 401:
+                _last_seen = time.time()
+            await send(message)
+
+        return await inner(scope, receive, send_and_mark)
+
+    return app
+
+
+def worker_last_seen() -> float | None:
+    """GPU 워커가 마지막으로 접속한 시각 (time.time()). 서버를 켠 뒤 한 번도 안 왔으면 None."""
+    return _last_seen
+
+
+def job_counts() -> dict[str, int]:
+    """GPU 작업 큐의 상태별 작업 수 (queued / running / completed / failed)."""
+    with queue()._db() as db:
+        return {r["state"]: r["n"] for r in db.execute("SELECT state, COUNT(*) AS n FROM gpu_jobs GROUP BY state")}
 
 
 def start_poll_loop(poll_once, every_sec: float) -> threading.Event:

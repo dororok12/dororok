@@ -1,0 +1,18 @@
+body { font-family: sans-serif; font-size: 14px; margin: 0 16px 40px; }
+header { display: flex; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid #ccc; }
+header #logout { margin-left: auto; }
+nav { margin: 12px 0; display: flex; gap: 4px; flex-wrap: wrap; }
+nav button.on { font-weight: bold; background: #333; color: #fff; }
+#msg { padding: 8px; background: #fff6d5; border: 1px solid #e0c060; }
+#msg.error { background: #fde4e4; border-color: #d88; }
+table { border-collapse: collapse; margin: 8px 0 16px; }
+th, td { border: 1px solid #ccc; padding: 4px 6px; text-align: left; vertical-align: top; }
+th { background: #f2f2f2; }
+.filters { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.pager { display: flex; gap: 8px; align-items: center; }
+.hint { color: #666; }
+.danger { color: #b00; }
+.small { font-size: 12px; color: #666; }
+#player { border: 1px solid #ccc; padding: 8px; margin: 8px 0; max-width: 720px; }
+#player video { width: 100%; background: #000; }
+#user-detail:not(:empty) { border: 1px solid #ccc; padding: 8px; margin-bottom: 8px; }

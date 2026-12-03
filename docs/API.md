@@ -1,7 +1,15 @@
-# 백엔드 API 안내 (앱 연동용) · 0.7.3
+# 백엔드 API 안내 (앱 연동용) · 0.8.0
 
 서버를 띄운 뒤 **http://<서버주소>:8000/docs** 에서 모든 API를 직접 눌러볼 수 있습니다.
 모든 주소 앞에 `/api/v1`이 붙습니다.
+
+> ## 🛠️ 0.8.0: 관리자 웹(`http://<서버>:8000/admin/`) + 관리자 API 2개 추가 → 아래 "7"
+>
+> | 바뀐 점 | 앱에서 할 일 |
+> |---|---|
+> | 같은 서버의 **`/admin/`** 에서 관리자 웹이 열림 (대시보드·회원·영상·사건·분석 대기열). 사용자 웹(`/`)보다 먼저 잡힘 | 없음 (앱·사용자 웹은 바뀐 것 없음) |
+> | **`GET /admin/queue`** 분석 대기열(대기·분석 중·실패) + GPU 워커 최근 접속 | - |
+> | **`POST /admin/queue/cancel-queued`** 분석 대기 영상 일괄 취소 | - |
 
 > ## ⏹️ 0.7.3: 영상보관함에서 분석 대기 중(`queued`) 영상 취소 → 아래 "6"
 >
@@ -493,9 +501,19 @@ AI 분석에 걸린 전체 시간은 영상 응답(1·2번)의 `analysis_ms`에 
 - **클립**: 만든 뒤 3일 지나면 사건째 지웁니다. 원본도 없고 사건도 남지 않은 영상은 `GET /videos`에서도 사라집니다.
 - **업로드 수**: 한 회원이 올리는 중(조각 업로드) + 분석 대기·분석 중인 영상이 60개(`MAX_ACTIVE_UPLOADS`)면 `POST /uploads`·`POST /videos`가 `429` `"한 번에 60개까지 올릴 수 있어요. ..."`. 앞 영상들의 분석이 끝나면 다시 올릴 수 있습니다.
 
-## 7. 관리자 API 🆕 0.7.0 (관리자 웹 전용)
+## 7. 관리자 웹 · 관리자 API 🆕 0.7.0 · 0.8.0
 
 `role=admin` 회원만 쓸 수 있습니다 (일반 회원 `403`). 처음 관리자는 서버 `.env`의 `ADMIN_EMAILS`에 이메일을 적고 서버를 다시 켜거나 그 회원이 다시 로그인하면 됩니다. 로그인은 일반 `/auth/login`을 그대로 쓰고, `user.role`이 `admin`인지 확인하면 됩니다.
+
+### 관리자 웹 🆕 0.8.0
+
+- 주소: **`http://<서버>:8000/admin/`** (`/admin` 으로 들어와도 `/admin/`으로 이동). 로컬은 `http://localhost:8000/admin/`
+- 파일: `backend/admin/` (`index.html`, `admin.js`, `admin.css`). 빌드 없음, git에 포함. 서버에서 `git pull`만 하면 바로 바뀝니다 (`Cache-Control: no-cache`)
+- 로그인: 이메일·비밀번호로 `/auth/login` → 토큰은 브라우저 `sessionStorage`(탭을 닫으면 로그아웃). 관리자가 아니면 "관리자 계정이 아니에요" 안내 후 들어가지 않음. 카카오로만 가입한 계정은 여기서 로그인할 수 없습니다
+- 화면: 대시보드 / 회원(검색·상세·관리자 지정·해제·강제 탈퇴) / 영상(상태·회원 필터, 강제 삭제) / 사건(유형·판정·클립 상태·회원 필터, 클립 재생) / 분석 대기열(대기·분석 중·실패 목록, GPU 워커 접속, 대기 영상 모두 취소)
+- 지우는 버튼(강제 탈퇴, 영상 삭제, 대기 영상 모두 취소)은 모두 확인창을 거칩니다
+
+### API
 
 | 주소 | 설명 |
 |---|---|
@@ -505,8 +523,49 @@ AI 분석에 걸린 전체 시간은 영상 응답(1·2번)의 `analysis_ms`에 
 | `PATCH /admin/users/{id}` | `{role: "user"|"admin"}` 역할 바꾸기. 자기 관리자 권한은 못 뺌(`400`) |
 | `DELETE /admin/users/{id}` | 강제 탈퇴 (영상·클립 전부 삭제). 분석 중이면 `409` |
 | `GET /admin/videos` | 전체 영상 `?status=&user_id=&limit&offset` (각 영상에 `user_id`, `user_email`) |
-| `DELETE /admin/videos/{id}` | 영상 강제 삭제 |
+| `DELETE /admin/videos/{id}` | 영상 강제 삭제. 대기·분석 중이면 `409` (대기 영상은 아래 일괄 취소 사용) |
 | `GET /admin/events` | 전체 사건 `?type=&status=SUSPECTED&clip_status=&user_id=&limit&offset`. `clip_url`로 바로 재생. 관리자 토큰으로 `/events/{id}/clip`, `/events/{id}`도 열 수 있음 |
+| `GET /admin/queue` 🆕 0.8.0 | 분석 대기열 `?limit=100` (목록마다 최대 개수) → 아래 응답 |
+| `POST /admin/queue/cancel-queued` 🆕 0.8.0 | 분석 대기(`queued`) 영상 **모두** 취소 → 아래 응답 |
+
+#### `GET /admin/queue` 응답 (`200`)
+
+```json
+{
+  "counts": {"queued": 2, "processing": 1, "failed": 0},
+  "queued": [ /* /admin/videos 항목과 같은 형식. 먼저 올린 순서 = 분석 순서 */ ],
+  "processing": [ /* 분석·클립 생성 중 (앞뒤 영상을 기다리는 클립 포함), 최근 순 */ ],
+  "failed": [ /* 실패, 최근 순. error에 사유 코드 */ ],
+  "gpu": {
+    "mode": "real",
+    "last_seen_at": "2026-12-03T08:20:33.531460+00:00",
+    "seconds_ago": 5.2,
+    "online": true,
+    "jobs_by_state": {"queued": 1, "running": 1, "completed": 40}
+  }
+}
+```
+
+- `counts`는 전체 개수, 목록은 `limit`개까지
+- `gpu.mode`: `real`(GPU PC 워커) / `mock`(서버 안 가짜 분석). `mock`이면 `last_seen_at`·`seconds_ago`·`online`은 `null`, `jobs_by_state`는 `{}`
+- `gpu.last_seen_at`: 워커가 워커 토큰으로 `/gpu/...`에 마지막으로 접속한 시각 (UTC). 토큰이 틀린 요청은 세지 않음. **서버 메모리에만 있어서 서버를 다시 켜면 워커가 다시 올 때까지 `null`** (워커는 기본 8초마다 작업을 확인하므로 곧 채워짐)
+- `gpu.online`: 마지막 접속이 120초 안이면 `true`
+- `gpu.jobs_by_state`: GPU 작업 큐(`storage/gpu_queue.db`)의 상태별 작업 수
+
+#### `POST /admin/queue/cancel-queued` 응답 (`200`)
+
+본문 없이 부릅니다. 회원의 대기 영상 취소(`DELETE /videos/{id}`, "6" 참고)와 같은 처리로 하나씩 취소합니다: 분석 대기열·GPU 큐에서 빼고 원본·영상 행을 지움 → 업로드 한도에서도 바로 빠짐.
+
+```json
+{
+  "cancelled": ["3f2a9c0e-...", "8b1d..."],
+  "skipped": [{"id": "c4e7...", "reason": "취소 직전에 분석이 시작됐어요."}]
+}
+```
+
+- 그사이 작업 스레드나 GPU 워커가 가져간 영상, 앞·뒤 영상 클립에 필요한 영상은 건너뛰고(`skipped`) 나머지는 계속 취소
+- 분석 중(`processing`) 영상은 건드리지 않음. 대기 영상이 없으면 `{"cancelled": [], "skipped": []}`
+- 되돌릴 수 없습니다 (관리자 웹은 실행 전에 확인창을 띄움)
 
 ## 8. 방향지시등 관측 결과 🆕 0.7.1
 
@@ -680,7 +739,7 @@ Content-Type: application/json
 
 - 프론트가 `npm run build`로 만든 `dist` 폴더 **안의 파일**(`index.html`, `assets/`, 아이콘 등)을 서버의 `backend/web/`에 넣습니다 (`WEB_DIST_DIR`로 바꿀 수 있음). 서버 재시작은 필요 없습니다.
 - `http://<서버>:8000/` → `index.html`. `web/`에 있는 파일 주소는 그 파일, 없는 주소(`/login`, `/oauth/kakao?code=...` 등)는 `index.html`을 돌려줘서 리액트 화면 주소로 새로고침해도 열립니다.
-- API 주소 `/api/v1/...`, `/gpu/...`, `/docs`, `/redoc`, `/openapi.json`, `/health`는 예전 그대로입니다 (없는 API 주소는 계속 `404` JSON).
+- API 주소 `/api/v1/...`, `/gpu/...`, `/docs`, `/redoc`, `/openapi.json`, `/health`는 예전 그대로입니다 (없는 API 주소는 계속 `404` JSON). `/admin/...`은 관리자 웹입니다 ("7" 참고, 0.8.0).
 - `index.html`은 `Cache-Control: no-cache`(새 빌드가 바로 반영), `assets/` 아래는 1년 캐시(파일 이름에 해시가 있으므로).
 - `web/index.html`이 없으면 웹사이트 기능은 꺼진 것과 같습니다 (`/`가 `404`).
 - 같은 주소에서 열리므로 웹사이트에는 CORS가 필요 없습니다. Android 앱(`https://localhost`)은 계속 `CORS_ORIGINS`에 있어야 합니다.

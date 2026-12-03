@@ -83,7 +83,7 @@ class UploadSizeLimit:
 
 app = FastAPI(
     title="블랙박스 교통법규 신고 도우미 API",
-    version="0.7.3",
+    version="0.8.0",
     lifespan=lifespan,
 )
 
@@ -149,5 +149,7 @@ def health(db: Session = Depends(get_db)):
     return {"status": "ok", "db": db_status, "env": settings.app_env, "analyzer": settings.analyzer}
 
 
+# 관리자 웹(backend/admin/)을 /admin/ 에서 내보낸다. 아래 사용자 웹 폴백보다 먼저 등록해야 한다
+web.mount_admin(app)
 # 사용자 웹사이트(프론트 dist)를 / 에서 내보낸다. 모든 API 주소를 등록한 뒤 맨 마지막에 둬야 한다 (app/web.py)
 web.mount(app)

@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>도로록 관리자</title>
+<link rel="stylesheet" href="admin.css">
+</head>
+<body>
+<header>
+  <b>도로록 관리자</b>
+  <span id="who"></span>
+  <button id="logout" hidden>로그아웃</button>
+</header>
+
+<p id="msg" hidden></p>
+
+<!-- 로그인 -->
+<section id="login-view" hidden>
+  <h2>관리자 로그인</h2>
+  <form id="login-form">
+    <p><label>이메일<br><input name="email" type="email" required autocomplete="username"></label></p>
+    <p><label>비밀번호<br><input name="password" type="password" required autocomplete="current-password"></label></p>
+    <p><button type="submit">로그인</button></p>
+  </form>
+  <p class="hint">회원 계정으로 로그인합니다. 관리자(role=admin)만 들어올 수 있어요.</p>
+</section>
+
+<!-- 관리자 화면 -->
+<section id="main-view" hidden>
+  <nav>
+    <button data-tab="dashboard">대시보드</button>
+    <button data-tab="users">회원</button>
+    <button data-tab="videos">영상</button>
+    <button data-tab="events">사건</button>
+    <button data-tab="queue">분석 대기열</button>
+  </nav>
+
+  <div id="tab-dashboard" class="tab" hidden>
+    <h2>대시보드 <button class="refresh">새로고침</button></h2>
+    <div id="dashboard-body"></div>
+  </div>
+
+  <div id="tab-users" class="tab" hidden>
+    <h2>회원 관리</h2>
+    <form id="users-filter" class="filters">
+      <input name="q" placeholder="이름·이메일 검색">
+      <select name="role"><option value="">전체 역할</option><option value="user">일반</option><option value="admin">관리자</option></select>
+      <button type="submit">검색</button>
+    </form>
+    <div id="user-detail"></div>
+    <div id="users-body"></div>
+  </div>
+
+  <div id="tab-videos" class="tab" hidden>
+    <h2>전체 영상</h2>
+    <form id="videos-filter" class="filters">
+      <select name="status">
+        <option value="">전체 상태</option><option value="uploaded">uploaded</option><option value="queued">queued (대기)</option>
+        <option value="processing">processing (분석 중)</option><option value="done">done (완료)</option><option value="failed">failed (실패)</option>
+      </select>
+      <input name="user_id" type="number" min="1" placeholder="회원 ID">
+      <button type="submit">검색</button>
+    </form>
+    <div id="videos-body"></div>
+  </div>
+
+  <div id="tab-events" class="tab" hidden>
+    <h2>전체 사건</h2>
+    <form id="events-filter" class="filters">
+      <select name="type"><option value="">전체 유형</option><option value="RED_LIGHT">신호위반</option>
+        <option value="ILLEGAL_UTURN">불법 유턴</option><option value="NO_TURN_SIGNAL">방향지시등 미점멸</option></select>
+      <select name="status"><option value="">전체 판정</option><option value="SUSPECTED">위반 의심</option><option value="UNDETERMINED">판단 보류</option></select>
+      <select name="clip_status"><option value="">전체 클립 상태</option><option value="done">done</option><option value="pending">pending</option>
+        <option value="waiting">waiting</option><option value="failed">failed</option></select>
+      <input name="user_id" type="number" min="1" placeholder="회원 ID">
+      <button type="submit">검색</button>
+    </form>
+    <div id="player" hidden>
+      <p id="player-title"></p>
+      <video id="player-video" controls preload="metadata"></video>
+      <p><button id="player-close">닫기</button></p>
+    </div>
+    <div id="events-body"></div>
+  </div>
+
+  <div id="tab-queue" class="tab" hidden>
+    <h2>분석 대기열 <button class="refresh">새로고침</button></h2>
+    <div id="queue-body"></div>
+  </div>
+</section>
+
+<script src="admin.js"></script>
+</body>
+</html>
