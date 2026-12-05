@@ -56,8 +56,3 @@ class Video(Base):
 
     events: Mapped[list["Event"]] = relationship(  # noqa: F821
         back_populates="video", order_by="Event.start_sec", cascade="all, delete-orphan")
-    # 방향지시등 관측 (위반 사건과 별개. 영상을 지우면 같이 지워진다)
-    turn_signal_observations: Mapped[list["TurnSignalObservation"]] = relationship(  # noqa: F821
-        back_populates="video", cascade="all, delete-orphan")
-    turn_signal_failures: Mapped[list["TurnSignalFailure"]] = relationship(  # noqa: F821
-        back_populates="video", cascade="all, delete-orphan")

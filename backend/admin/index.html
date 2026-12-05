@@ -69,7 +69,10 @@
     <h2>전체 사건</h2>
     <form id="events-filter" class="filters">
       <select name="type"><option value="">전체 유형</option><option value="RED_LIGHT">신호위반</option>
-        <option value="ILLEGAL_UTURN">불법 유턴</option><option value="NO_TURN_SIGNAL">방향지시등 미점멸</option></select>
+        <option value="NO_TURN_SIGNAL">방향지시등 미점멸 차로 변경</option><option value="SOLID_LINE_LANE_CHANGE">백색 실선 차로 변경</option>
+        <option value="YELLOW_LINE_CROSSING">황색 실선 통과 (중앙선 의심)</option><option value="SAFETY_ZONE">안전지대 진입</option>
+        <option value="BUS_LANE">버스전용차로 통행</option><option value="BLUE_LINE_CROSSING">청색 실선 통과</option>
+        <option value="TAIL_LIGHT_OFF">야간 후미등 미점등</option><option value="ILLEGAL_UTURN">불법 유턴</option></select>
       <select name="status"><option value="">전체 판정</option><option value="SUSPECTED">위반 의심</option><option value="UNDETERMINED">판단 보류</option></select>
       <select name="clip_status"><option value="">전체 클립 상태</option><option value="done">done</option><option value="pending">pending</option>
         <option value="waiting">waiting</option><option value="failed">failed</option></select>

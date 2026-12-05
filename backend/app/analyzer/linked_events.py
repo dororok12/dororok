@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 
 from app.config import results_root
+from app.gpu_dispatch.result_schema import CANDIDATE_KINDS
 
 
 def read_jsonl(job_id: str) -> list[dict]:
@@ -35,7 +36,14 @@ def dedup_key(raw: dict) -> str:
 
 
 def to_columns(raw: dict) -> dict:
-    """JSON에서 컬럼으로 뺄 값만 꺼낸다. 원본은 raw 컬럼에 그대로 둔다."""
+    """JSON에서 컬럼으로 뺄 값만 꺼낸다. 원본은 raw 컬럼에 그대로 둔다.
+
+    0.9.0: AI 통합본 후보(kind가 CANDIDATE_KINDS)의 REVIEW_REQUIRED는 SUSPECTED(위반 의심)로 바꿔 저장한다
+    (판정 상태를 기존 두 값으로 합침). raw에는 받은 값이 그대로 남는다.
+    """
+    status = raw["status"]
+    if status == "REVIEW_REQUIRED" and raw.get("kind") in CANDIDATE_KINDS:
+        status = "SUSPECTED"
     f0, f1 = frame_range(raw)
     signal = raw.get("governing_signal") or {}
     scene = raw.get("scene_id")
@@ -44,7 +52,7 @@ def to_columns(raw: dict) -> dict:
         "track_id": None if raw.get("track_id") is None else str(raw["track_id"]),
         "kind": raw["kind"],
         "type": raw["type"],
-        "status": raw["status"],
+        "status": status,
         "reason": raw.get("reason"),
         "start_sec": float(raw["start_sec"]),
         "end_sec": float(raw["end_sec"]),

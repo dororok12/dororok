@@ -12,9 +12,9 @@ app/
 ├── db.py        MariaDB 연결 (EC2에서는 RDS MySQL)
 ├── security.py  비밀번호 해시, JWT, 클립 주소 서명
 ├── deps.py      로그인한 회원 꺼내기 (Authorization 헤더)
-├── models/      DB 테이블 (users, password_resets, videos, chunk_uploads, events, turn_signal_observations, turn_signal_failures)
+├── models/      DB 테이블 (users, password_resets, videos, chunk_uploads, events)
 ├── schemas/     요청·응답 JSON 형식
-├── routers/     API 주소 (auth, videos, uploads, admin, gpu_turn_signals. 요청 받기만, 로직 없음)
+├── routers/     API 주소 (auth, videos, uploads, admin. 요청 받기만, 로직 없음)
 ├── services/    실제 처리
 │   ├── auth_service.py      회원가입·로그인·비밀번호 변경·재설정·탈퇴·관리자 지정(ADMIN_EMAILS)
 │   ├── kakao_service.py     카카오 로그인 (인가 코드·액세스 토큰 확인, 처음이면 가입)
@@ -27,7 +27,6 @@ app/
 │   ├── clip_plan.py         클립 구간 정하기 (앞·뒤 1분 영상 이어 붙이기, 기다리기)
 │   ├── recording.py         블랙박스 파일명(OWD_날짜_시각_F)에서 촬영 시각 읽기
 │   ├── gpu_service.py       GPU 작업 큐 연결 (ANALYZER=real)
-│   ├── turn_signal_service.py  방향지시등 관측 검사·저장(중복 방지·충돌 409)·조회
 │   └── media.py             ffmpeg/ffprobe 호출
 ├── gpu_dispatch/ GPU 워커용 작업 큐와 /gpu/jobs API (AI 담당이 준 코드, 수정하지 않음)
 └── analyzer/    AI 분석기 연결
@@ -86,10 +85,11 @@ storage/         (git 제외)
    예전 `storage/videos`, `storage/clips` 폴더도 지워도 됩니다.
    **0.5.0(로그인 도입)에서 올라온 경우**: 개발용 DB는 위처럼 지우고 다시 띄우는 게 가장 쉽습니다. 지우기 싫으면 서버를 한 번 켠 뒤 `migrations/001_add_user_id.sql`을 실행합니다. `.env`에 `JWT_SECRET`(32자 이상, `.env.example` 참고)을 꼭 넣어야 서버가 켜집니다.
    **0.5.x에서 올라온 경우(0.6.0, 앞뒤 영상 이어 자르기)**: 마찬가지로 DB를 지우거나, `migrations/002_linked_clips.sql`을 실행합니다.
+   **0.8.x에서 올라온 경우(0.9.0, AI 통합본 위반 후보 7종)**: `.env` 변경 없음. 코드만 바꾸고 서버를 다시 켜면 됩니다. 방향지시등 관측 기능(0.7.1)은 없앴습니다. 예전 DB에 남은 테이블 2개는 `migrations/005_drop_turn_signal_observations.sql`로 지웁니다 (안 지워도 서버는 동작함). 새 `type`·라벨 표는 docs/API.md "4-1", 워커 결과 형식은 "11".
    **0.8.0에서 올라온 경우(0.8.1, 실패한 영상의 원본 남기기)**: DB 변경 없음. 실패한 영상의 원본을 기한 두고 지우려면 `.env`에 `FAILED_SOURCE_KEEP_DAYS`(일, 기본 0 = 무기한 보관)를 넣습니다.
    **0.7.x에서 올라온 경우(0.8.0, 관리자 웹 `/admin/`)**: DB·`.env` 변경 없음. 코드만 바꾸고 서버를 다시 켜면 됩니다. 관리자 웹은 `http://localhost:8000/admin/` (docs/API.md "7").
    **0.7.x에서 올라온 경우(0.7.3, 분석 대기 영상 취소)**: DB·`.env` 변경 없음. 코드만 바꾸고 서버를 다시 켜면 됩니다.
-   **0.7.0에서 올라온 경우(0.7.1, 방향지시등 관측)**: 서버를 켜면 새 테이블 2개가 자동으로 생깁니다. 직접 만들려면 `migrations/004_turn_signal_observations.sql`을 실행합니다 (아래 "방향지시등 관측" 참고).
+   **0.7.0에서 올라온 경우(0.7.1, 방향지시등 관측)**: 0.9.0에서 이 기능을 없앴으므로 `004` 마이그레이션은 건너뛰어도 됩니다.
    **0.6.x에서 올라온 경우(0.7.0, 탈퇴·카카오·관리자·자동 삭제)**: DB를 지우거나, `migrations/003_retention_admin_kakao.sql`을 실행합니다 (RDS도 같은 파일). `.env`에 `ADMIN_EMAILS`, `KAKAO_APP_ID`, `SMTP_*`(인증번호 메일) 등 새 설정은 `.env.example` 아래쪽을 보고 추가합니다.
 2. 가상환경과 패키지 (서버는 **프로젝트 루트의 `.venv` 하나**만 씁니다. GPU 워커는 `gpu_worker/.venv`를 따로 씁니다)
    ```
@@ -149,25 +149,13 @@ GPU 워커가 /gpu/jobs/claim 으로 가져가 원본을 내려받음 → status
 - 1분 영상 분석에 GPU로 2~3분 정도 걸립니다. 그동안 상태는 `processing`입니다.
 - 워커 제한: 20분, 60fps 이하.
 
-## 방향지시등 관측 (0.7.1, ANALYZER=real)
+## 방향지시등 관측 (0.7.1에 추가, 0.9.0에서 삭제)
 
-GPU 워커의 방향지시등 모듈(AI 담당 최규섭 전달본, `dororok.turn_signal_observations.v1`) 결과를 저장·조회합니다.
-**관측만 저장하고 위반으로 등록하지 않습니다.** `INACTIVE`(관측 구간 미점멸)도 `events`에 넣지 않습니다.
+쓰는 곳이 없어 0.9.0에서 없앴습니다. 앱은 조회 주소를 부르지 않았고, GPU 워커도 관측을 보내지 않았습니다.
+방향지시등 미점등은 이제 GPU 결과(`POST /gpu/jobs/<job>/result`)에 `NO_TURN_SIGNAL` 위반 후보로 들어와 다른 사건과 똑같이 `events`에 저장됩니다.
 
-```
-GPU 워커 ─ POST /gpu/jobs/<job>/turn-signals          관측 JSON (차량·모델 하나당 한 번)
-         └ POST /gpu/jobs/<job>/turn-signals/failure  분석 못 함 (해시 불일치·입력 누락 등)
-           인증: 워커 토큰 + X-Lease-Token (기존 /gpu/jobs/<job>/result 와 같은 임대 확인)
-           → 업로드 UUID·원본 해시가 임대한 작업과 같은지, 영상 주인이 있는지 확인 → 창마다 1행
-앱       ─ GET /api/v1/videos/<id>/turn-signals         영상 주인만
-```
-
-- 기존 `POST /gpu/jobs/<job>/result`(적색신호)와 `app/gpu_dispatch/`는 바꾸지 않았습니다. 새 주소는 `app/routers/gpu_turn_signals.py`이고 `/gpu` 마운트보다 먼저 등록됩니다.
-- 저장 키: 업로드 UUID + 원본 해시 + 장면 + 트랙 + 모델 버전 + 창 시작·끝. 같은 값 재전송은 행 수 그대로, 같은 키에 다른 값은 `409`(요청 전체 취소).
-- 창 끝이 영상 길이(적색신호 결과의 `frames/fps`, 없으면 업로드 때 잰 길이)를 넘으면 `422`.
-- 테이블: `turn_signal_observations`, `turn_signal_failures` (영상을 지우면 같이 지워짐). 원본을 자동 삭제한 뒤에도 관측이 있는 영상 행은 남깁니다.
-- 기존 DB에 적용: `mysql -h <호스트> -u <사용자> -p <DB이름> < migrations/004_turn_signal_observations.sql` (EC2는 `docs/DEPLOY_EC2.md` 15번)
-- 요청·응답 형식은 `docs/API.md` 8번(앱), 9번(워커).
+- 없앤 주소: `GET /api/v1/videos/<id>/turn-signals`, `POST /gpu/jobs/<job>/turn-signals`, `POST /gpu/jobs/<job>/turn-signals/failure` (이제 `404`)
+- 없앤 테이블: `turn_signal_observations`, `turn_signal_failures` → 기존 DB는 `migrations/005_drop_turn_signal_observations.sql`
 
 ## 실패 사유 코드 (`error`)
 

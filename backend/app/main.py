@@ -83,7 +83,7 @@ class UploadSizeLimit:
 
 app = FastAPI(
     title="블랙박스 교통법규 신고 도우미 API",
-    version="0.8.1",
+    version="0.9.0",
     lifespan=lifespan,
 )
 
@@ -131,10 +131,7 @@ app.include_router(admin.router, prefix=settings.api_prefix)
 
 if settings.analyzer.lower() == "real":
     # GPU PC 워커 전용 주소 /gpu/jobs/... (DOROROK_WORKER_TOKEN으로 인증, 앱에서는 쓰지 않음)
-    from app.routers import gpu_turn_signals
     from app.services import gpu_service
-    # 방향지시등 관측 저장 /gpu/jobs/<job>/turn-signals (워커 토큰 + 임대 확인). 아래 /gpu 마운트보다 먼저 등록해야 한다
-    app.include_router(gpu_turn_signals.router)
     app.mount("/gpu", gpu_service.worker_app())
 
 

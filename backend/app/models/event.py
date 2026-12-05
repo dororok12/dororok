@@ -11,15 +11,24 @@ from app.db import Base
 
 
 class EventType:
-    """AI 워커 JSON의 type. 지금 워커가 내는 건 RED_LIGHT뿐이다."""
-    RED_LIGHT = "RED_LIGHT"            # 신호위반 (적색 신호 통과)
-    ILLEGAL_UTURN = "ILLEGAL_UTURN"    # 불법 유턴 (예정)
-    NO_TURN_SIGNAL = "NO_TURN_SIGNAL"  # 방향지시등 미점멸 (예정)
+    """AI 워커 JSON의 type. 0.9.0부터 AI 통합본(violation_v5) 후보 7종을 받는다. 모두 후보이고 자동 신고 없음.
+
+    kind·원본 type과의 대응은 app/gpu_dispatch/result_schema.py CANDIDATE_KINDS, 한국어는 app/schemas/video.py.
+    """
+    RED_LIGHT = "RED_LIGHT"                            # 신호위반 (기존 v4 red_light_review + v5 후보)
+    NO_TURN_SIGNAL = "NO_TURN_SIGNAL"                  # 방향지시등 미점멸 차로 변경
+    SOLID_LINE_LANE_CHANGE = "SOLID_LINE_LANE_CHANGE"  # 백색 실선 차로 변경
+    YELLOW_LINE_CROSSING = "YELLOW_LINE_CROSSING"      # 황색 실선 통과 (중앙선 의심, 확정 아님)
+    SAFETY_ZONE = "SAFETY_ZONE"                        # 안전지대(빗금) 진입
+    BUS_LANE = "BUS_LANE"                              # 버스전용차로(청색) 통행
+    BLUE_LINE_CROSSING = "BLUE_LINE_CROSSING"          # 청색 실선 통과
+    TAIL_LIGHT_OFF = "TAIL_LIGHT_OFF"                  # 야간 후미등 미점등
+    ILLEGAL_UTURN = "ILLEGAL_UTURN"                    # 불법 유턴 (예정)
 
 
 class EventStatus:
     """AI 워커 JSON의 status = AI 판정 결과."""
-    SUSPECTED = "SUSPECTED"        # 위반 의심 → 검수 대상
+    SUSPECTED = "SUSPECTED"        # 위반 의심 → 검수 대상 (0.9.0 AI 통합본 후보는 전부 이 값, 자동 신고 없음)
     UNDETERMINED = "UNDETERMINED"  # 판단 보류 (근거 부족)
 
 
@@ -44,7 +53,7 @@ class Event(Base):
     scene_id: Mapped[int | None] = mapped_column(Integer)
     track_id: Mapped[str | None] = mapped_column(String(64))         # 차량 추적 ID (예: s1-t2)
     kind: Mapped[str] = mapped_column(String(64))                    # 예: red_light_review
-    type: Mapped[str] = mapped_column(String(32))                    # 예: RED_LIGHT
+    type: Mapped[str] = mapped_column(String(32))                    # 예: RED_LIGHT, SOLID_LINE_LANE_CHANGE (최대 32자)
     status: Mapped[str] = mapped_column(String(20))                  # SUSPECTED / UNDETERMINED
     reason: Mapped[str | None] = mapped_column(String(128))          # 예: governing_signal_unresolved
     start_sec: Mapped[float] = mapped_column(Double)                 # 원본 기준 통과 시작(초)

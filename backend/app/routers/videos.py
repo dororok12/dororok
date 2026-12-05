@@ -1,7 +1,6 @@
 """영상 업로드·분석·상태 조회·사건 등록·클립 재생 API. 로직은 services/에 있다."""
 from datetime import timedelta
 from pathlib import Path
-from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
@@ -16,10 +15,8 @@ from app.models.event import ClipStatus
 from app.models.video import VideoStatus
 from app.schemas.video import (LEGACY_TYPES, REASON_LABELS, STATUS_LABELS, TYPE_LABELS, EventDetailOut,
                                EventOut, EventPage, EventsAdded, EventsIn, VideoOut)
-from app.models.turn_signal import DEFAULT_MODEL_VERSION
-from app.schemas.turn_signal import TurnSignalsOut
 from app.security import sign_clip, verify_clip_sig
-from app.services import analysis_service, retention_service, turn_signal_service, upload_limit, video_service
+from app.services import analysis_service, retention_service, upload_limit, video_service
 
 router = APIRouter(tags=["videos"])
 _optional_bearer = HTTPBearer(auto_error=False)
@@ -216,25 +213,10 @@ def _my_event_or_404(db: Session, event_id: int, user: User) -> Event:
     return ev
 
 
-@router.get("/videos/{video_id}/turn-signals", response_model=TurnSignalsOut, summary="방향지시등 관측 결과")
-def list_turn_signals(
-    video_id: str,
-    model_version: Literal["indicator_15hz_v3", "indicator_fusion_v4"] = Query(
-        DEFAULT_MODEL_VERSION, description="기본 indicator_15hz_v3. 실험 모델은 indicator_fusion_v4"),
-    db: Session = Depends(get_db), user: User = Depends(get_current_user),
-):
-    """내 영상의 차량별 방향지시등 관측(4초 창, 1초 간격). 남의 영상은 404.
-
-    관측일 뿐 위반 판정이 아니다. INACTIVE(관측 구간 미점멸)도 사건 목록(/events)에 자동으로 들어가지 않는다.
-    """
-    video = _video_or_404(db, video_id, user)
-    return turn_signal_service.for_video(db, video, model_version)
-
-
 @router.get("/events", response_model=EventPage, summary="영상보관함: 내 사건·클립 전체 목록")
 def list_my_events(
     clip_status: str | None = Query(None, description="done만 보려면 done. 비우면 전부 (만드는 중·실패 포함)"),
-    type: str | None = Query(None, description="위반 유형 (예: RED_LIGHT)"),
+    type: str | None = Query(None, description="위반 유형 (예: RED_LIGHT, SOLID_LINE_LANE_CHANGE. docs/API.md 4-1 표)"),
     limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
     db: Session = Depends(get_db), user: User = Depends(get_current_user),
 ):

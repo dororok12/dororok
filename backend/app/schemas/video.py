@@ -6,15 +6,37 @@ from pydantic import BaseModel, ConfigDict, Field
 
 VideoStatusLit = Literal["uploaded", "queued", "processing", "done", "failed"]
 
-# 앱 화면에 바로 쓸 수 있는 한국어 이름
-TYPE_LABELS = {"RED_LIGHT": "신호위반", "ILLEGAL_UTURN": "불법 유턴", "NO_TURN_SIGNAL": "방향지시등 미점멸"}
+# 앱 화면에 바로 쓸 수 있는 한국어 이름. 모두 "후보"이고 자동 신고하지 않는다 (docs/API.md "4-1" 표와 같게 유지).
+TYPE_LABELS = {
+    "RED_LIGHT": "신호위반",
+    "NO_TURN_SIGNAL": "방향지시등 미점멸 차로 변경",
+    "SOLID_LINE_LANE_CHANGE": "백색 실선 차로 변경",
+    "YELLOW_LINE_CROSSING": "황색 실선 통과 (중앙선 의심)",
+    "SAFETY_ZONE": "안전지대 진입",
+    "BUS_LANE": "버스전용차로 통행",
+    "BLUE_LINE_CROSSING": "청색 실선 통과",
+    "TAIL_LIGHT_OFF": "야간 후미등 미점등",
+    "ILLEGAL_UTURN": "불법 유턴",  # 예정 (아직 AI가 내지 않음)
+}
 STATUS_LABELS = {"SUSPECTED": "위반 의심", "UNDETERMINED": "판단 보류"}
 REASON_LABELS = {
+    # RED_LIGHT (기존 v4 red_light_review)
     "reviewer_mapped_red_at_box_proxy_crossing": "정지선 통과 시점에 이 차로의 신호가 적색",
     "governing_signal_unresolved": "이 차로를 제어하는 신호등을 확정하지 못함",
     "no_governing_red_observed_at_proxy_crossing": "정지선 통과 시점에 적색 신호가 확인되지 않음",
+    # 0.9.0 AI 통합본(violation_v5) 후보
+    "red_signal_at_stop_line_crossing": "정지선 통과 전후로 화면의 적색 신호가 이어서 보임 (이 차로 신호인지는 미확정)",
+    "turn_signal_inactive_during_lane_change": "차로를 바꾸는 동안 방향지시등이 켜지지 않은 것으로 관측됨",
+    "crossed_solid_white_line": "차량이 백색 실선을 넘어 차로를 바꾼 것으로 보임",
+    "crossed_solid_yellow_line": "차량이 황색 실선을 넘은 것으로 보임 (중앙선인지는 미확정)",
+    "inside_safety_zone_region": "차량이 안전지대(빗금) 영역 안에서 관측됨",
+    "hatch_pattern_at_yellow_crossing": "황색 실선을 넘은 자리 주변에 안전지대 빗금 무늬가 반복해서 보임",
+    "inside_bus_lane_region": "차량이 버스전용차로 영역 안에서 관측됨 (운영 시간·허용 차량 미확인)",
+    "beside_blue_lane_boundary": "청색 차선 옆 차로에서 관측됨 (버스전용차로인지·운영 시간 미확인)",
+    "crossed_solid_blue_line": "차량이 청색 실선을 넘은 것으로 보임",
+    "no_red_tail_lamp_light_at_night": "야간에 앞차 후면에서 2초 이상 적색 후미등 빛이 보이지 않음",
 }
-# 예전 응답의 violation_type 값 (앱 호환용)
+# 예전 응답의 violation_type 값 (앱 호환용). 없는 값은 type 소문자
 LEGACY_TYPES = {"RED_LIGHT": "red_light", "ILLEGAL_UTURN": "illegal_uturn", "NO_TURN_SIGNAL": "no_turn_signal"}
 
 
@@ -34,7 +56,8 @@ class LinkedEventIn(BaseModel):
     track_id: str | None = Field(None, description="차량 추적 ID", examples=["s1-t2"])
     kind: str = Field(examples=["red_light_review"])
     type: str = Field(description="RED_LIGHT 등", examples=["RED_LIGHT"])
-    status: str = Field(description="SUSPECTED(위반 의심) / UNDETERMINED(판단 보류)", examples=["UNDETERMINED"])
+    status: str = Field(description="SUSPECTED(위반 의심) / UNDETERMINED(판단 보류). AI 통합본 후보의 REVIEW_REQUIRED는 SUSPECTED로 저장",
+                        examples=["UNDETERMINED"])
     start_sec: float = Field(ge=0, description="원본 기준 통과 시작(초)", examples=[16.566667])
     end_sec: float = Field(ge=0, description="원본 기준 통과 끝(초)", examples=[16.833333])
     reason: str | None = Field(None, examples=["governing_signal_unresolved"])
@@ -60,9 +83,11 @@ class EventOut(BaseModel):
     scene_id: int | None = Field(examples=[1])
     track_id: str | None = Field(description="차량 추적 ID", examples=["s1-t2"])
     kind: str = Field(examples=["red_light_review"])
-    type: str = Field(examples=["RED_LIGHT"])
+    type: str = Field(description="RED_LIGHT, NO_TURN_SIGNAL, SOLID_LINE_LANE_CHANGE, YELLOW_LINE_CROSSING, SAFETY_ZONE, "
+                                  "BUS_LANE, BLUE_LINE_CROSSING, TAIL_LIGHT_OFF (docs/API.md 4-1 표)",
+                      examples=["RED_LIGHT"])
     type_label: str = Field(description="화면 표시용 위반 유형", examples=["신호위반"])
-    status: str = Field(description="AI 판정: SUSPECTED / UNDETERMINED", examples=["UNDETERMINED"])
+    status: str = Field(description="AI 판정: SUSPECTED / UNDETERMINED (0.9.0 새 후보는 모두 SUSPECTED)", examples=["UNDETERMINED"])
     status_label: str = Field(examples=["판단 보류"])
     reason: str | None = Field(examples=["governing_signal_unresolved"])
     reason_label: str | None = Field(examples=["이 차로를 제어하는 신호등을 확정하지 못함"])

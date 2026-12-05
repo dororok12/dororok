@@ -442,29 +442,24 @@ $env:DOROROK_WORKER_TOKEN="<EC2 .env와 같은 값>"
 
 ---
 
-## 15. 방향지시등 관측 저장(0.7.1) 업데이트 절차
+## 15. 방향지시등 관측 테이블 정리 (0.7.1에 추가, 0.9.0에서 삭제)
 
-새 테이블 2개(`turn_signal_observations`, `turn_signal_failures`)만 추가합니다. 기존 테이블·`.env`·패키지는 그대로입니다.
+0.9.0에서 방향지시등 관측 API 3개와 테이블 2개(`turn_signal_observations`, `turn_signal_failures`)를 없앴습니다. 방향지시등 미점등은 이제 `NO_TURN_SIGNAL` 사건으로 `events`에 들어갑니다. `.env`·패키지는 그대로입니다.
 
-1. 서버 끄기: `sudo systemctl stop dororok`
-2. 코드 받기 (새 패키지 없음, `.env` 변경 없음)
-3. RDS에 마이그레이션 실행 (EC2에서, 4번에서 설치한 `mysql-client` 사용)
+0.9.0 코드로 서버를 다시 켠 뒤, 예전에 `004` 마이그레이션을 실행했던 RDS라면 남은 테이블을 지웁니다. 안 지워도 서버는 동작합니다.
+
+1. (필요하면) 백업: `mysqldump -h <RDS_엔드포인트> -P 3306 -u dororok -p dororok turn_signal_observations turn_signal_failures > turn_signal_backup.sql`
+2. 테이블 지우기 (EC2에서, 4번에서 설치한 `mysql-client` 사용)
    ```bash
    cd ~/dororok/backend        # 코드를 둔 위치에 맞게
-   mysql -h <RDS_엔드포인트> -P 3306 -u dororok -p dororok < migrations/004_turn_signal_observations.sql
+   mysql -h <RDS_엔드포인트> -P 3306 -u dororok -p dororok < migrations/005_drop_turn_signal_observations.sql
    # RDS가 SSL을 요구하면 (5번 "RDS가 SSL 연결을 요구하는 경우")
-   mysql -h <RDS_엔드포인트> -P 3306 -u dororok -p --ssl-ca=/home/ubuntu/rds-global-bundle.pem dororok < migrations/004_turn_signal_observations.sql
+   mysql -h <RDS_엔드포인트> -P 3306 -u dororok -p --ssl-ca=/home/ubuntu/rds-global-bundle.pem dororok < migrations/005_drop_turn_signal_observations.sql
    ```
-   - `CREATE TABLE IF NOT EXISTS`라서 두 번 실행해도 괜찮습니다. 실행하지 않아도 서버가 켜질 때 같은 테이블을 만들지만, 운영 DB는 파일로 남기는 쪽을 권장합니다.
-   - 확인: `mysql ... dororok -e "SHOW TABLES LIKE 'turn_signal%';"` → 2줄
-4. `sudo systemctl start dororok`
-5. 확인
-   - `curl -s http://127.0.0.1:8000/openapi.json | grep -o turn-signals` → 앱 조회 주소가 보이면 코드 반영됨
-   - 워커 주소(`ANALYZER=real`일 때만): 토큰 없이 `curl -s -X POST http://127.0.0.1:8000/gpu/jobs/$(printf '0%.0s' {1..32})/turn-signals` → `{"detail":"unauthorized"}`
-   - GPU 워커가 같은 관측을 두 번 보낸 뒤 행 수가 그대로인지:
-     ```bash
-     mysql ... dororok -e "SELECT video_id, scene_id, track_id, model_version, COUNT(*) FROM turn_signal_observations GROUP BY 1,2,3,4;"
-     ```
+   - `DROP TABLE IF EXISTS`라서 두 번 실행해도, 테이블이 없어도 괜찮습니다. **지운 기록은 되돌릴 수 없습니다.**
+3. 확인
+   - `mysql ... dororok -e "SHOW TABLES LIKE 'turn_signal%';"` → 0줄
+   - `curl -s http://127.0.0.1:8000/openapi.json | grep -c turn-signals` → `0`
 
 ---
 
@@ -531,9 +526,27 @@ DB·패키지 변경 없습니다. 분석이 실패(`failed`)한 영상의 원�
 2. (선택) 실패 영상 원본을 기한 두고 지우려면 `.env`에 `FAILED_SOURCE_KEEP_DAYS=7` 같이 넣고 다시 켭니다. 안 넣으면 무기한 보관
 3. 실패 영상이 쌓이면 관리자 웹 "영상" 탭에서 상태를 failed로 골라 지웁니다 ("분석 대기열" 탭에서는 실패 목록만 보이고 삭제 버튼은 없음). 대시보드의 "원본이 남은 영상" 수로 확인할 수 있습니다
 
+## 18-2. AI 통합본 위반 후보 7종 받기(0.9.0) 업데이트 절차
+
+**`.env`·패키지 변경 없습니다.** DB는 방향지시등 관측 테이블 2개를 지우는 `migrations/005`만 있습니다(아래 3번, 자세한 건 15번). 새 `type`(최대 22자)·`reason`은
+기존 `events` 컬럼 길이(`type` 32, `reason` 128) 안에 들어가고, GPU 큐 DB(`gpu_queue.db`)도 그대로입니다.
+기존 적색신호(v4) 결과는 그대로 받으므로 GPU 워커를 먼저 바꿀 필요가 없습니다.
+
+1. 코드 받기 (새 패키지 없음)
+   ```
+   cd ~/dororok && git pull
+   ```
+2. `sudo systemctl restart dororok`
+3. RDS에 `migrations/005_drop_turn_signal_observations.sql` 실행 (15번 2단계 명령, 안 해도 서버는 동작)
+4. 확인
+   - `curl -s http://127.0.0.1:8000/openapi.json | grep -o '"version":"[^"]*"' | head -1` → `"version":"0.9.0"`
+   - `journalctl -u dororok -n 50` 에 오류가 없는지
+   - 브라우저 관리자 웹 `http://<EC2_IP>:8000/admin/` → 사건 탭 유형 목록에 "백색 실선 차로 변경" 등이 보이면 끝 (관리자 웹 파일은 git pull만으로 바뀜)
+5. 새 후보가 실제로 들어오는 건 GPU 워커가 AI 통합본 결과를 보내도록 바뀐 뒤입니다 (docs/API.md "11")
+
 ---
 
-## 19. `.env` 최종 점검 (0.8.1 기준)
+## 19. `.env` 최종 점검 (0.9.0 기준, 0.9.0에서 새로 생긴 값 없음)
 
 0.7.x에서 새로 생긴 값입니다. 없어도 서버는 켜지지만, 해당 기능이 꺼지거나 기본값으로 돕니다.
 

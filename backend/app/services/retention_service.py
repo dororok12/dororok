@@ -12,7 +12,7 @@
     (분석 요청 전(uploaded) 영상은 '진행 중'으로 보지 않고 그대로 둔다. 분석 전이라 지우지도 않는다)
 
 클립 삭제: clip_expires_at이 지난 사건은 클립 파일과 사건 행을 지운다.
-영상 행 정리: 원본도 지웠고 남은 사건도 방향지시등 관측도 없으면 영상 행과 분석 결과 폴더까지 지운다.
+영상 행 정리: 원본도 지웠고 남은 사건도 없으면 영상 행과 분석 결과 폴더까지 지운다.
 
 정리는 분석 작업 스레드(analysis_service._executor)에서 돌려, 클립을 자르는 도중에 원본이 지워지는 일이 없게 한다.
 """
@@ -107,9 +107,8 @@ def delete_event(db: Session, ev: Event) -> None:
 
 
 def drop_empty_video(db: Session, video: Video) -> bool:
-    """원본을 이미 지웠고 사건도 방향지시등 관측도 없으면 영상 행까지 지운다 (더 볼 것이 없음)."""
-    if (video.source_deleted_at is None or video.events
-            or video.turn_signal_observations or video.turn_signal_failures):
+    """원본을 이미 지웠고 사건도 없으면 영상 행까지 지운다 (더 볼 것이 없음)."""
+    if video.source_deleted_at is None or video.events:
         return False
     video_service.delete_video(db, video)
     return True

@@ -1,0 +1,295 @@
+{
+  "video_id": "77bbca62-e57e-4313-8a8a-7a414c64c127",
+  "source_sha256": "6f1c2a9d0b7e4c3f8a5d1e2b9c0f7a6e5d4c3b2a1f0e9d8c7b6a5f4e3d2c1b0a",
+  "frames": 1800,
+  "fps": 30.0,
+  "device": "cuda:0",
+  "last_frame_time_sec": 59.967,
+  "events": [
+    {
+      "video_id": "77bbca62-e57e-4313-8a8a-7a414c64c127",
+      "scene_id": null,
+      "track_id": "88",
+      "kind": "red_light_candidate",
+      "type": "RED_LIGHT",
+      "status": "REVIEW_REQUIRED",
+      "start_sec": 8.1,
+      "end_sec": 8.9,
+      "reason": "red_signal_at_stop_line_crossing",
+      "cross_sec": 8.433,
+      "frame_index": 267,
+      "bbox": [
+        812,
+        402,
+        1004,
+        560
+      ],
+      "source_type": "RED_LIGHT_CANDIDATE",
+      "limitations": [
+        "rear_ground_point_approximation_not_front_axle",
+        "signal_applicability_not_verified",
+        "image_plane_geometry_no_ego_motion_compensation",
+        "turn_direction_and_legal_exceptions_not_verified"
+      ],
+      "details": {
+        "v5_event_id": 1,
+        "signal_assessment": "RED_IMAGE_ASSOCIATION_REVIEW",
+        "red_observations": 9,
+        "signal_observations": 9
+      }
+    },
+    {
+      "video_id": "77bbca62-e57e-4313-8a8a-7a414c64c127",
+      "scene_id": null,
+      "track_id": "215",
+      "kind": "solid_line_candidate",
+      "type": "SOLID_LINE_LANE_CHANGE",
+      "status": "REVIEW_REQUIRED",
+      "start_sec": 12.2,
+      "end_sec": 13.5,
+      "reason": "crossed_solid_white_line",
+      "cross_sec": 12.733,
+      "frame_index": 405,
+      "bbox": [
+        1050,
+        430,
+        1290,
+        610
+      ],
+      "source_type": "SOLID_LINE_CROSSING_CANDIDATE",
+      "limitations": [
+        "image_plane_geometry_only",
+        "boundary_identity_heuristic",
+        "vehicle_ground_point_approximation",
+        "no_ego_motion_or_legal_context_validation"
+      ],
+      "details": {
+        "v5_event_id": 2,
+        "boundary_class": "solid_white",
+        "direction_image": "LEFT",
+        "merged_hypotheses": 1,
+        "indicator_context": {
+          "window_counts": {
+            "INACTIVE": 3
+          },
+          "window_start_sec": 10.733,
+          "window_end_sec": 13.133,
+          "full_visible_windows": 2,
+          "source_sha256_verified": true,
+          "assessment": "INACTIVE_EVIDENCE_REVIEW"
+        }
+      }
+    },
+    {
+      "video_id": "77bbca62-e57e-4313-8a8a-7a414c64c127",
+      "scene_id": null,
+      "track_id": "215",
+      "kind": "no_turn_signal_candidate",
+      "type": "NO_TURN_SIGNAL",
+      "status": "REVIEW_REQUIRED",
+      "start_sec": 12.2,
+      "end_sec": 13.5,
+      "reason": "turn_signal_inactive_during_lane_change",
+      "cross_sec": 12.733,
+      "frame_index": null,
+      "bbox": null,
+      "source_type": "NO_TURN_SIGNAL_CANDIDATE",
+      "limitations": [
+        "lane_change_not_verified",
+        "indicator_model_not_accuracy_validated"
+      ],
+      "details": {
+        "v5_event_id": 3,
+        "source_boundary_class": "solid_white"
+      }
+    },
+    {
+      "video_id": "77bbca62-e57e-4313-8a8a-7a414c64c127",
+      "scene_id": null,
+      "track_id": "301",
+      "kind": "bus_lane_candidate",
+      "type": "BUS_LANE",
+      "status": "REVIEW_REQUIRED",
+      "start_sec": 18.0,
+      "end_sec": 20.4,
+      "reason": "beside_blue_lane_boundary",
+      "cross_sec": 18.0,
+      "frame_index": 540,
+      "bbox": [
+        1320,
+        450,
+        1600,
+        660
+      ],
+      "source_type": "BUS_LANE_OCCUPANCY_SUSPECT",
+      "limitations": [
+        "image_plane_ground_point_approximation",
+        "no_ego_motion_compensation",
+        "road_region_identity_not_verified",
+        "operating_hours_unknown",
+        "vehicle_eligibility_unknown",
+        "turn_and_access_exceptions_unknown",
+        "movement_not_verified",
+        "blue_boundary_does_not_prove_bus_lane",
+        "right_side_assumption"
+      ],
+      "details": {
+        "v5_event_id": 4,
+        "vehicle_class": "car",
+        "region_source": "blue_right_corridor_heuristic",
+        "time_basis": "first_observed_inside_not_actual_crossing",
+        "first_observed_frame": 510,
+        "observations_inside": 24
+      }
+    },
+    {
+      "video_id": "77bbca62-e57e-4313-8a8a-7a414c64c127",
+      "scene_id": null,
+      "track_id": "318",
+      "kind": "blue_line_candidate",
+      "type": "BLUE_LINE_CROSSING",
+      "status": "REVIEW_REQUIRED",
+      "start_sec": 21.0,
+      "end_sec": 22.1,
+      "reason": "crossed_solid_blue_line",
+      "cross_sec": 21.4,
+      "frame_index": 663,
+      "bbox": [
+        1200,
+        440,
+        1420,
+        620
+      ],
+      "source_type": "BLUE_LINE_CROSSING_REVIEW",
+      "limitations": [
+        "image_plane_geometry_only",
+        "boundary_identity_heuristic",
+        "vehicle_ground_point_approximation",
+        "no_ego_motion_or_legal_context_validation"
+      ],
+      "details": {
+        "v5_event_id": 5,
+        "boundary_class": "solid_blue",
+        "direction_image": "RIGHT",
+        "merged_hypotheses": 1
+      }
+    },
+    {
+      "video_id": "77bbca62-e57e-4313-8a8a-7a414c64c127",
+      "scene_id": null,
+      "track_id": "142",
+      "kind": "tail_light_candidate",
+      "type": "TAIL_LIGHT_OFF",
+      "status": "SUSPECTED",
+      "start_sec": 25.6,
+      "end_sec": 28.1,
+      "reason": "no_red_tail_lamp_light_at_night",
+      "cross_sec": 25.6,
+      "frame_index": 843,
+      "bbox": [
+        880,
+        470,
+        1010,
+        575
+      ],
+      "source_type": "TAIL_LIGHT_OFF_SUSPECT",
+      "limitations": [
+        "photometric_heuristic_not_trained_tail_lamp_model",
+        "rear_orientation_unverified",
+        "actual_lamp_location_unverified",
+        "night_exposure_and_occlusion_may_hide_lamps",
+        "absence_of_red_pixels_not_proof_of_unlit_lamps",
+        "manual_original_video_review_required"
+      ],
+      "details": {
+        "v5_event_id": 6,
+        "vehicle_class": "car",
+        "time_basis": "first_observed_no_red_lamp_evidence",
+        "rear_view_verified": false,
+        "night_source": "auto",
+        "observations": 24
+      }
+    },
+    {
+      "video_id": "77bbca62-e57e-4313-8a8a-7a414c64c127",
+      "scene_id": null,
+      "track_id": "370",
+      "kind": "yellow_line_candidate",
+      "type": "YELLOW_LINE_CROSSING",
+      "status": "REVIEW_REQUIRED",
+      "start_sec": 44.2,
+      "end_sec": 45.6,
+      "reason": "crossed_solid_yellow_line",
+      "cross_sec": 44.9,
+      "frame_index": 1368,
+      "bbox": [
+        420,
+        450,
+        640,
+        640
+      ],
+      "source_type": "YELLOW_LINE_CROSSING_SUSPECT",
+      "limitations": [
+        "image_plane_geometry_only",
+        "boundary_identity_heuristic",
+        "vehicle_ground_point_approximation",
+        "no_ego_motion_or_legal_context_validation",
+        "yellow_line_role_not_verified"
+      ],
+      "details": {
+        "v5_event_id": 7,
+        "previous_type": "CENTER_LINE_CROSSING_SUSPECT",
+        "boundary_class": "solid_yellow",
+        "direction_image": "LEFT",
+        "merged_hypotheses": 1,
+        "hatch_context": {
+          "assessment": "NO_RELIABLE_HATCH_CUE",
+          "positive_frames": 0,
+          "observable_frames": 9
+        }
+      }
+    },
+    {
+      "video_id": "77bbca62-e57e-4313-8a8a-7a414c64c127",
+      "scene_id": null,
+      "track_id": "596",
+      "kind": "safety_zone_candidate",
+      "type": "SAFETY_ZONE",
+      "status": "REVIEW_REQUIRED",
+      "start_sec": 57.2,
+      "end_sec": 58.6,
+      "reason": "hatch_pattern_at_yellow_crossing",
+      "cross_sec": 57.9,
+      "frame_index": 1737,
+      "bbox": [
+        300,
+        460,
+        520,
+        650
+      ],
+      "source_type": "SAFETY_ZONE_INTRUSION_SUSPECT",
+      "limitations": [
+        "image_plane_geometry_only",
+        "boundary_identity_heuristic",
+        "vehicle_ground_point_approximation",
+        "no_ego_motion_or_legal_context_validation",
+        "yellow_line_role_not_verified",
+        "hatch_geometry_not_semantic_segmentation",
+        "region_membership_unverified",
+        "yellow_hatching_not_proof_of_safety_zone"
+      ],
+      "details": {
+        "v5_event_id": 8,
+        "previous_type": "CENTER_LINE_CROSSING_SUSPECT",
+        "boundary_class": "solid_yellow",
+        "direction_image": "RIGHT",
+        "region_source": "yellow_crossing_hatch_heuristic",
+        "hatch_context": {
+          "assessment": "HATCH_PATTERN_REVIEW",
+          "positive_frames": 4,
+          "observable_frames": 8
+        }
+      }
+    }
+  ]
+}

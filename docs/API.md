@@ -1,7 +1,19 @@
-# 백엔드 API 안내 (앱 연동용) · 0.8.1
+# 백엔드 API 안내 (앱 연동용) · 0.9.0
 
 서버를 띄운 뒤 **http://<서버주소>:8000/docs** 에서 모든 API를 직접 눌러볼 수 있습니다.
 모든 주소 앞에 `/api/v1`이 붙습니다.
+
+> ## 🚧 0.9.0: AI 통합본의 새 위반 **후보** 7종이 사건 목록에 나옵니다 → 아래 "4-1" 표
+>
+> | 바뀐 점 | 앱에서 할 일 |
+> |---|---|
+> | 사건 `type`에 새 값: `NO_TURN_SIGNAL`, `SOLID_LINE_LANE_CHANGE`, `YELLOW_LINE_CROSSING`, `SAFETY_ZONE`, `BUS_LANE`, `BLUE_LINE_CROSSING`, `TAIL_LIGHT_OFF` (신호위반 `RED_LIGHT`는 그대로) | `type_label`을 그대로 표시. `type`으로 분기했다면 "4-1" 표의 값 추가. 모르는 `type`이 와도 화면이 깨지지 않게 |
+> | 판정 `status`는 기존 두 값 그대로. **새 후보는 전부 `SUSPECTED`(위반 의심)** | `status_label` 그대로 표시. **자동 신고·"위반 확정" 표시 금지** (사용자가 영상을 보고 판단) |
+> | `reason`/`reason_label`에 새 사유 코드 (표 참고) | `reason_label` 그대로 표시 |
+> | 새 후보는 `frame_range`·`lane`·`signal_state`가 `null`. 클립·`occurred_at` 등은 기존과 같음 | `null` 처리 |
+> | `GET /events?type=...` 필터에 새 값 사용 가능 | 보관함 유형 필터 (선택) |
+> | **방향지시등 관측 API 3개 삭제** (`GET /videos/{id}/turn-signals`, `POST /gpu/jobs/{job_id}/turn-signals`, `.../failure`) → 이제 `404`. 방향지시등 미점등은 사건 목록에 `NO_TURN_SIGNAL` 후보로 나옴 | 없음 (앱에서 부른 적 없음) |
+> | GPU 워커 결과 형식(`POST /gpu/jobs/{job_id}/result`)에 후보 형식 추가 → 아래 "11" (워커 담당용) | - |
 
 > ## 🗂️ 0.8.1: 분석이 실패한(`failed`) 영상의 원본은 자동 삭제하지 않습니다
 >
@@ -33,15 +45,7 @@
 > | 카카오 redirect_uri 허용 목록에 `http://15.165.92.55:8000/oauth/kakao` 추가 | 카카오 콘솔에도 같은 주소 등록 (JavaScript SDK 도메인 `http://15.165.92.55:8000` 포함) |
 > | CORS 기본값에 `https://localhost`(Android 앱 화면 주소) 포함 확인 | - |
 
-> ## 🚦 0.7.1: 방향지시등 관측 결과 조회 추가 → 아래 "8"
->
-> | 바뀐 점 | 앱에서 할 일 |
-> |---|---|
-> | **`GET /videos/{id}/turn-signals`** 내 영상의 차량별 방향지시등 관측(4초 창, 1초 간격). 남의 영상 `404` | 결과 화면에 차량·구간별 표시 (선택) |
-> | 값 5개 `LEFT_ACTIVE`/`RIGHT_ACTIVE`/`HAZARD_ACTIVE`/`INACTIVE`/`UNKNOWN` + 한국어 `turn_signal_label` | 라벨 그대로 표시 |
-> | **판정 불가(`UNKNOWN`)와 처리 실패(`state=failed`)를 구분**해서 보여 주기 | 아래 "8" 표 참고 |
-> | `INACTIVE`(관측 구간 미점멸)는 **위반이 아닙니다.** 사건 목록(`/events`)에 자동으로 들어가지 않음 | 신고 버튼을 붙이지 않기 |
-> | 기존 API는 바뀐 것 없음 | - |
+> ## 🚦 0.7.1: 방향지시등 관측 결과 조회 추가 → ❌ 0.9.0에서 삭제 (아래 "8")
 
 > ## 🗂️ 0.7.0: 회의 결정사항 반영 (탈퇴·카카오 로그인·영상보관함·자동 삭제·60개 제한·관리자)
 >
@@ -439,8 +443,8 @@ val req = Request.Builder().url("$base/api/v1/uploads/$uploadId/chunks/$index").
 
 | 필드 | 설명 |
 |---|---|
-| `type` / `type_label` | 위반 유형. 지금 AI가 내는 건 `RED_LIGHT`(신호위반)뿐 |
-| `status` / `status_label` 🆕 | AI 판정. `SUSPECTED`(위반 의심, 검수 대상) / `UNDETERMINED`(판단 보류). **영상 status, clip_status와는 다른 값** |
+| `type` / `type_label` | 위반 유형. 0.9.0부터 8종 → 아래 "4-1" 표. **모두 후보이며 자동 신고하지 않음** |
+| `status` / `status_label` 🆕 | AI 판정. `SUSPECTED`(위반 의심, 검수 대상) / `UNDETERMINED`(판단 보류). 0.9.0 새 후보는 모두 `SUSPECTED`. **영상 status, clip_status와는 다른 값** |
 | `reason` / `reason_label` 🆕 | 판정 근거 코드와 한국어 문구. 상세 화면의 "판정 근거"에 `reason_label` 사용 |
 | `start_sec` / `end_sec` 🆕 | **원본 발생 시각**(차량이 정지선을 지난 구간, 초). 화면에는 `start_sec`을 쓰면 됨 (16.57초 → 00:16) |
 | `track_id` 🆕 | 차량 추적 ID (예전 `vehicle_id`) |
@@ -460,6 +464,69 @@ val req = Request.Builder().url("$base/api/v1/uploads/$uploadId/chunks/$index").
 상세(`GET /events/{event_id}`)에만 `raw`(AI 워커 원본 JSON 전체: `crossing`, `v4_evidence`, `observed_signals` 등)가 더 붙습니다.
 
 AI 분석에 걸린 전체 시간은 영상 응답(1·2번)의 `analysis_ms`에 있습니다.
+
+## 4-1. 위반 유형·사유 코드 표 🆕 0.9.0 (프론트에 그대로 쓰세요)
+
+모든 사건은 **사람이 영상을 보고 판단할 후보**입니다. 서버·앱이 자동으로 신고하지 않습니다.
+화면에는 응답의 `type_label`·`status_label`·`reason_label`을 그대로 쓰면 되고, 아래 표는 필터·아이콘 분기용입니다.
+
+### 유형 (`type` → `type_label`)
+
+| `type` | `type_label` | `violation_type` (호환용) | 비고 |
+|---|---|---|---|
+| `RED_LIGHT` | 신호위반 | `red_light` | 기존. 적용 신호(이 차로 신호인지)는 미확정 |
+| `NO_TURN_SIGNAL` | 방향지시등 미점멸 차로 변경 | `no_turn_signal` | 차로 변경 구간에서 방향지시등이 꺼져 보임. 같은 차량의 `SOLID_LINE_LANE_CHANGE`와 같은 시각에 함께 나올 수 있음 |
+| `SOLID_LINE_LANE_CHANGE` | 백색 실선 차로 변경 | `solid_line_lane_change` | |
+| `YELLOW_LINE_CROSSING` | 황색 실선 통과 (중앙선 의심) | `yellow_line_crossing` | **중앙선 침범 확정 아님** |
+| `SAFETY_ZONE` | 안전지대 진입 | `safety_zone` | 빗금 무늬 기반. 백색 안전지대 미지원 |
+| `BUS_LANE` | 버스전용차로 통행 | `bus_lane` | 운영 시간·허용 차량 미확인 |
+| `BLUE_LINE_CROSSING` | 청색 실선 통과 | `blue_line_crossing` | |
+| `TAIL_LIGHT_OFF` | 야간 후미등 미점등 | `tail_light_off` | 앞차 후면인지·실제 미점등인지 미확정 |
+| `ILLEGAL_UTURN` | 불법 유턴 | `illegal_uturn` | 예정 (아직 AI가 내지 않음) |
+
+### 판정 (`status` → `status_label`)
+
+| `status` | `status_label` | 언제 |
+|---|---|---|
+| `SUSPECTED` | 위반 의심 | 0.9.0 새 후보 전부 (신호위반 후보 포함) + 기존 v4 신호위반 결과 |
+| `UNDETERMINED` | 판단 보류 | 기존 v4 신호위반 결과 |
+
+### 사유 (`reason` → `reason_label`)
+
+| `type` | `reason` | `reason_label` |
+|---|---|---|
+| `RED_LIGHT` | `reviewer_mapped_red_at_box_proxy_crossing` | 정지선 통과 시점에 이 차로의 신호가 적색 |
+| `RED_LIGHT` | `governing_signal_unresolved` | 이 차로를 제어하는 신호등을 확정하지 못함 |
+| `RED_LIGHT` | `no_governing_red_observed_at_proxy_crossing` | 정지선 통과 시점에 적색 신호가 확인되지 않음 |
+| `RED_LIGHT` | `red_signal_at_stop_line_crossing` | 정지선 통과 전후로 화면의 적색 신호가 이어서 보임 (이 차로 신호인지는 미확정) |
+| `NO_TURN_SIGNAL` | `turn_signal_inactive_during_lane_change` | 차로를 바꾸는 동안 방향지시등이 켜지지 않은 것으로 관측됨 |
+| `SOLID_LINE_LANE_CHANGE` | `crossed_solid_white_line` | 차량이 백색 실선을 넘어 차로를 바꾼 것으로 보임 |
+| `YELLOW_LINE_CROSSING` | `crossed_solid_yellow_line` | 차량이 황색 실선을 넘은 것으로 보임 (중앙선인지는 미확정) |
+| `SAFETY_ZONE` | `hatch_pattern_at_yellow_crossing` | 황색 실선을 넘은 자리 주변에 안전지대 빗금 무늬가 반복해서 보임 |
+| `SAFETY_ZONE` | `inside_safety_zone_region` | 차량이 안전지대(빗금) 영역 안에서 관측됨 |
+| `BUS_LANE` | `beside_blue_lane_boundary` | 청색 차선 옆 차로에서 관측됨 (버스전용차로인지·운영 시간 미확인) |
+| `BUS_LANE` | `inside_bus_lane_region` | 차량이 버스전용차로 영역 안에서 관측됨 (운영 시간·허용 차량 미확인) |
+| `BLUE_LINE_CROSSING` | `crossed_solid_blue_line` | 차량이 청색 실선을 넘은 것으로 보임 |
+| `TAIL_LIGHT_OFF` | `no_red_tail_lamp_light_at_night` | 야간에 앞차 후면에서 2초 이상 적색 후미등 빛이 보이지 않음 |
+
+프론트 코드에 상수로 두고 싶으면 (위 표와 같은 값):
+```js
+export const TYPE_LABELS = {
+  RED_LIGHT: "신호위반",
+  NO_TURN_SIGNAL: "방향지시등 미점멸 차로 변경",
+  SOLID_LINE_LANE_CHANGE: "백색 실선 차로 변경",
+  YELLOW_LINE_CROSSING: "황색 실선 통과 (중앙선 의심)",
+  SAFETY_ZONE: "안전지대 진입",
+  BUS_LANE: "버스전용차로 통행",
+  BLUE_LINE_CROSSING: "청색 실선 통과",
+  TAIL_LIGHT_OFF: "야간 후미등 미점등",
+  ILLEGAL_UTURN: "불법 유턴",
+};
+export const STATUS_LABELS = {
+  SUSPECTED: "위반 의심",
+  UNDETERMINED: "판단 보류",
+};
+```
 
 ## 5. 클립 재생
 
@@ -573,171 +640,16 @@ AI 분석에 걸린 전체 시간은 영상 응답(1·2번)의 `analysis_ms`에 
 - 분석 중(`processing`) 영상은 건드리지 않음. 대기 영상이 없으면 `{"cancelled": [], "skipped": []}`
 - 되돌릴 수 없습니다 (관리자 웹은 실행 전에 확인창을 띄움)
 
-## 8. 방향지시등 관측 결과 🆕 0.7.1
+## 8. 방향지시등 관측 결과 ❌ 0.9.0에서 삭제
 
-GPU 워커가 영상 속 **앞 차량의 방향지시등**을 4초 창(1초 간격)으로 관측한 결과입니다.
-**관측일 뿐 위반 판정이 아닙니다.** 차로 변경과 합쳐 위반 여부를 판단하는 건 AI 담당 쪽 다음 단계이고,
-그 전까지 어떤 값도 사건 목록(`/events`)이나 신고에 자동으로 들어가지 않습니다.
+0.7.1에 넣었던 `GET /videos/{video_id}/turn-signals`는 쓰는 곳이 없어 없앴습니다 (이제 `404`).
+방향지시등 미점등은 사건 목록(`/events`)에 `NO_TURN_SIGNAL`(방향지시등 미사용 의심) 후보로 나옵니다 → "4-1" 표.
 
-```
-GET /api/v1/videos/{video_id}/turn-signals
-GET /api/v1/videos/{video_id}/turn-signals?model_version=indicator_fusion_v4   (실험 모델, 앱은 안 써도 됨)
-Authorization: Bearer <access_token>
-```
+## 9. GPU 워커 전용: 방향지시등 관측 저장 ❌ 0.9.0에서 삭제
 
-- `{video_id}`: 영상 UUID 또는 팀 공통 영상 ID (다른 영상 API와 같음)
-- **영상 주인만** 조회. 남의 영상이나 없는 영상 `404`, 로그인 없으면 `401`
-- `model_version` 기본값 `indicator_15hz_v3`. 그 외 값은 `422`
-- 결과는 영상 분석(`status=done`)과 따로 도착할 수 있습니다. `state`가 `none`이면 아직 없음
-
-### 응답 예 (`200`)
-
-```json
-{
-  "video_id": "ee71842b-f131-453f-ba26-6be44c752bff",
-  "model_version": "indicator_15hz_v3",
-  "state": "partial",
-  "track_count": 3,
-  "window_count": 5,
-  "failed_track_count": 1,
-  "tracks": [
-    {
-      "scene_id": 1,
-      "track_id": "s1-t2",
-      "state": "observed",
-      "windows": [
-        {"start_sec": 0.0, "end_sec": 4.0, "turn_signal": "HAZARD_ACTIVE", "turn_signal_label": "비상등 점멸",
-         "reason": "learned_synchronized_pulses", "reason_label": null, "samples": 60, "visible": 60},
-        {"start_sec": 1.0, "end_sec": 5.0, "turn_signal": "HAZARD_ACTIVE", "turn_signal_label": "비상등 점멸",
-         "reason": "learned_synchronized_pulses", "reason_label": null, "samples": 60, "visible": 60},
-        {"start_sec": 2.0, "end_sec": 6.0, "turn_signal": "HAZARD_ACTIVE", "turn_signal_label": "비상등 점멸",
-         "reason": "learned_synchronized_pulses", "reason_label": null, "samples": 60, "visible": 60},
-        {"start_sec": 2.4, "end_sec": 6.4, "turn_signal": "HAZARD_ACTIVE", "turn_signal_label": "비상등 점멸",
-         "reason": "learned_synchronized_pulses", "reason_label": null, "samples": 60, "visible": 60}
-      ],
-      "failure": null
-    },
-    {
-      "scene_id": 2,
-      "track_id": "s2-t1",
-      "state": "observed",
-      "windows": [
-        {"start_sec": 10.0, "end_sec": 10.8, "turn_signal": "UNKNOWN", "turn_signal_label": "판정 불가",
-         "reason": "requested_range_shorter_than_four_seconds", "reason_label": "구간이 4초보다 짧아 판정할 수 없음",
-         "samples": 0, "visible": 0}
-      ],
-      "failure": null
-    },
-    {
-      "scene_id": 3,
-      "track_id": "s3-t4",
-      "state": "failed",
-      "windows": [],
-      "failure": {"code": "source_mismatch", "label": "원본 영상이 서버의 영상과 달라 분석하지 않음",
-                  "failed_at": "2026-12-03T12:10:05"}
-    }
-  ]
-}
-```
-
-### 필드
-
-| 필드 | 뜻 |
-|---|---|
-| `state` (최상위) | `none` 아직 결과 없음 / `observed` 결과 있음 / `partial` 일부 차량은 처리 실패 / `failed` 모든 차량 처리 실패 |
-| `tracks[]` | 차량 하나 = 한 장면(`scene_id`) 안의 추적 ID(`track_id`, 예 `s1-t2`). **장면이 다르면 같은 번호라도 다른 차량** (`s1-t2` ≠ `s2-t2`). 정렬: `scene_id`, `track_id` |
-| `tracks[].state` | `observed` 창 결과 있음 / `failed` 처리 실패만 있음 (`windows`는 빈 배열) |
-| `tracks[].failure` | 이 차량의 마지막 처리 실패 `{code, label, failed_at}`. 없으면 `null` |
-| `windows[]` | 4초 창, 1초 간격, `start_sec` 순. 마지막 창은 영상 끝에 맞춰 겹칠 수 있음 (예: 2.4~6.4) |
-| `start_sec` / `end_sec` | **원본 영상 기준 초** (시작 포함·끝 제외). 원본 재생 위치로 그대로 사용 |
-| `turn_signal` | 아래 5개 값 |
-| `turn_signal_label` | 화면 표시용 한국어 |
-| `reason` / `reason_label` | 판정 근거 코드. `UNKNOWN` 사유는 `reason_label`에 한국어 설명, 그 밖에는 `null` |
-| `samples` / `visible` | 창 안의 추적 표본 수 / 그중 차량이 잘 보인 표본 수 |
-
-### 다섯 값과 화면 표시
-
-| `turn_signal` | `turn_signal_label` | 화면 |
-|---|---|---|
-| `LEFT_ACTIVE` | 좌측 점멸 | 좌측 방향지시등 켜짐 |
-| `RIGHT_ACTIVE` | 우측 점멸 | 우측 방향지시등 켜짐 |
-| `HAZARD_ACTIVE` | 비상등 점멸 | 비상등 |
-| `INACTIVE` | 관측 구간 미점멸 | 이 4초 동안 켜지지 않음. **위반 아님, 신고 버튼 없음** |
-| `UNKNOWN` | 판정 불가 | 회색 "판정 불가" + `reason_label` |
-
-### 판정 불가와 처리 실패는 다르게 보여 주세요
-
-| 상태 | 어떻게 오나 | 화면 예 |
-|---|---|---|
-| **판정 불가** | `tracks[].state="observed"`, 창의 `turn_signal="UNKNOWN"` | "판정 불가 (구간이 4초보다 짧아 판정할 수 없음)" |
-| **처리 실패** | `tracks[].state="failed"`, `failure.code` | "이 차량은 분석하지 못했어요" + `failure.label` |
-| 아직 없음 | 최상위 `state="none"` | 표시 안 함 또는 "분석 대기" |
-
-`UNKNOWN`의 `reason`: `no_matching_track`(대상 차량을 찾지 못함), `no_tracking_samples`(이 구간에 차량 추적 정보가 없음), `requested_range_shorter_than_four_seconds`(구간이 4초보다 짧음). 그 밖의 코드가 올 수도 있으니 `reason_label`이 `null`이면 "판정 불가"만 표시하세요.
-
-처리 실패 `failure.code`: `source_mismatch`, `input_missing`, `incomplete_frames`, `metadata_mismatch`, `model_load_failed`, `analysis_failed` (각각 `label`에 한국어 설명).
-
-## 9. GPU 워커 전용: 방향지시등 관측 저장 🆕 0.7.1 (앱에서는 안 씀)
-
-`ANALYZER=real`일 때만 열립니다. 기존 `/gpu/jobs/...`와 같은 인증을 씁니다. 앱 로그인 토큰으로는 `401`.
-
-```
-Authorization: Bearer <DOROROK_WORKER_TOKEN>
-X-Lease-Token: <POST /gpu/jobs/claim 때 받은 lease_token>
-Content-Type: application/json
-```
-
-**기존 `POST /gpu/jobs/{job_id}/result`(적색신호 결과)는 그대로**이고, 방향지시등은 아래 별도 주소로 보냅니다.
-
-### 9-1. 관측 저장 `POST /gpu/jobs/{job_id}/turn-signals`
-
-본문은 `dororok.turn_signal_observations.v1` (워커 모듈 `examples/result_v3.json`과 같은 형식). 차량(장면+트랙)·모델 하나당 한 번 보냅니다.
-
-```json
-{
-  "schema": "dororok.turn_signal_observations.v1",
-  "video_id": "<claim의 upload_id>",
-  "source_sha256": "<claim의 sha256>",
-  "scene_id": 1,
-  "track_id": "s1-t2",
-  "model_version": "indicator_15hz_v3",
-  "window_sec": 4.0,
-  "hop_sec": 1.0,
-  "windows": [
-    {"start_sec": 0.0, "end_sec": 4.0, "turn_signal": "HAZARD_ACTIVE", "reason": "learned_synchronized_pulses", "samples": 60, "visible": 60}
-  ]
-}
-```
-
-서버가 확인하는 것 (순서대로)
-1. 워커 토큰 → 아니면 `401 unauthorized`
-2. 작업 임대: `X-Lease-Token`이 이 작업의 것이고, 작업이 분석 중(임대 만료 전)이거나 이미 결과를 낸 상태(`completed`, 같은 임대로 재전송 가능) → 아니면 `409 lease_conflict` (실패 처리된 작업도 `409`)
-3. 업로드: 작업의 업로드(영상)가 서버에 있고 회원 소유이며 이 작업으로 분석한 영상 → 없으면 `404 upload_not_found`, 아니면 `409 upload_not_owned`
-4. `video_id`·`source_sha256`이 임대한 작업의 업로드 UUID·원본 해시와 같음 → 아니면 `422 upload_mismatch`
-5. 형식 (워커 모듈 `result_store.validate`와 같은 규칙): 정해진 키만, `scene_id` 양의 정수, `track_id`=`s<scene_id>-t<번호>`, 모델 `indicator_15hz_v3`/`indicator_fusion_v4`, `window_sec=4`, `hop_sec=1`, 창 시작이 증가, 창 길이 4초 이하, `0 ≤ visible ≤ samples ≤ 62`, `UNKNOWN`이 아니면 4초 창이고 `visible>0`
-   → 아니면 `422` + 사유 코드 (`invalid_keys`, `invalid_window_range`, `invalid_decision` 등)
-6. **창 끝이 영상 길이를 넘으면 `422 window_beyond_video`**. 영상 길이 = 적색신호 결과를 낸 뒤면 그 결과의 `frames/fps`, 그 전이면 업로드 때 잰 길이
-
-저장 키: 업로드 UUID + 원본 해시 + `scene_id` + `track_id` + `model_version` + 창 `start_sec`·`end_sec`
-
-| 경우 | 응답 |
-|---|---|
-| 새로 저장 | `200 {"video_id","scene_id","track_id","model_version","window_count":4,"inserted":4,"unchanged":0}` |
-| 같은 내용 재전송 | `200 {..., "inserted":0, "unchanged":4}` (행 수 그대로) |
-| 같은 창에 다른 값 | `409 {"detail":"observation_conflict"}`. **요청 전체를 저장하지 않음** |
-| 본문 256KB 초과 | `413 body_too_large` |
-
-### 9-2. 처리 실패 기록 `POST /gpu/jobs/{job_id}/turn-signals/failure`
-
-원본 해시 불일치, 입력 파일 누락, 불완전한 프레임 목록, 해상도·타임스탬프 불일치, 가중치 로딩 실패처럼 **분석 자체를 못 한 경우**(워커 CLI 종료 코드 2)는 관측으로 보내지 말고 여기로 보냅니다. 인증·임대·업로드 확인은 9-1과 같습니다.
-
-```json
-{"scene_id": 1, "track_id": "s1-t2", "model_version": "indicator_15hz_v3", "code": "source_mismatch"}
-```
-
-- `code`: `source_mismatch` / `input_missing` / `incomplete_frames` / `metadata_mismatch` / `model_load_failed` / `analysis_failed` (그 외 `422`)
-- 응답 `200 {"state":"failed","code":"..."}`. 같은 차량·모델로 다시 보내면 1건 유지, 코드는 마지막 값
-- 기존 영상 분석 상태(`status`)는 바꾸지 않습니다. 앱 조회에서 그 차량이 `state="failed"`로 보입니다
+`POST /gpu/jobs/{job_id}/turn-signals`와 `POST /gpu/jobs/{job_id}/turn-signals/failure`를 없앴습니다 (워커 토큰을 넣고 부르면 `404 unknown_route`).
+워커는 방향지시등 미점등을 `POST /gpu/jobs/{job_id}/result`의 후보(`no_turn_signal_candidate`)로 보냅니다 → "11".
+DB 테이블 `turn_signal_observations`·`turn_signal_failures`도 없앴습니다. 기존 DB는 `backend/migrations/005_drop_turn_signal_observations.sql`을 실행합니다.
 
 ## 10. 사용자 웹사이트 (같은 서버에서 내보내기) 🆕 0.7.2
 
@@ -750,6 +662,128 @@ Content-Type: application/json
 - `web/index.html`이 없으면 웹사이트 기능은 꺼진 것과 같습니다 (`/`가 `404`).
 - 같은 주소에서 열리므로 웹사이트에는 CORS가 필요 없습니다. Android 앱(`https://localhost`)은 계속 `CORS_ORIGINS`에 있어야 합니다.
 - 카카오 로그인 redirect_uri: `http://15.165.92.55:8000/oauth/kakao` (서버 `KAKAO_REDIRECT_URIS`와 카카오 콘솔 둘 다에 있어야 함).
+
+## 11. GPU 워커 전용: 분석 결과에 AI 통합본 후보 넣기 🆕 0.9.0 (앱에서는 안 씀)
+
+`POST /gpu/jobs/{job_id}/result` (워커 토큰 + `X-Lease-Token`). **결과 바깥 형식은 그대로**입니다:
+`video_id`, `source_sha256`, `frames`, `fps`, `device`, `events`, (선택) `last_frame_time_sec`.
+`events`에 기존 v4 적색신호 사건(`kind=red_light_review`)과 아래 후보를 섞어 넣을 수 있습니다. 하나라도 형식이 틀리면 결과 전체가 `422 invalid_request`입니다.
+
+### 11-1. violation_v5 → 서버 형식 대응
+
+`traffic_ai_v3`의 `events.json`(또는 `violation_v5/events.json`) `events[]` 한 건을 아래처럼 바꿉니다.
+
+| violation_v5 `type` | 보낼 `kind` | 보낼 `type` | 보낼 `reason` |
+|---|---|---|---|
+| `RED_LIGHT_CANDIDATE` | `red_light_candidate` | `RED_LIGHT` | `red_signal_at_stop_line_crossing` |
+| `NO_TURN_SIGNAL_CANDIDATE` | `no_turn_signal_candidate` | `NO_TURN_SIGNAL` | `turn_signal_inactive_during_lane_change` |
+| `SOLID_LINE_CROSSING_CANDIDATE` | `solid_line_candidate` | `SOLID_LINE_LANE_CHANGE` | `crossed_solid_white_line` |
+| `YELLOW_LINE_CROSSING_SUSPECT` (재분류 전 `CENTER_LINE_CROSSING_SUSPECT`도 허용) | `yellow_line_candidate` | `YELLOW_LINE_CROSSING` | `crossed_solid_yellow_line` |
+| `SAFETY_ZONE_INTRUSION_SUSPECT` | `safety_zone_candidate` | `SAFETY_ZONE` | `region_source`가 `yellow_crossing_hatch_heuristic`이면 `hatch_pattern_at_yellow_crossing`, 그 밖(분할 영역)은 `inside_safety_zone_region` |
+| `BUS_LANE_OCCUPANCY_SUSPECT` | `bus_lane_candidate` | `BUS_LANE` | `region_source`가 `blue_right_corridor_heuristic`이면 `beside_blue_lane_boundary`, 그 밖(분할 영역)은 `inside_bus_lane_region` |
+| `BLUE_LINE_CROSSING_REVIEW` | `blue_line_candidate` | `BLUE_LINE_CROSSING` | `crossed_solid_blue_line` |
+| `TAIL_LIGHT_OFF_SUSPECT` | `tail_light_candidate` | `TAIL_LIGHT_OFF` | `no_red_tail_lamp_light_at_night` |
+| `LANE_CHANGE_CANDIDATE` (점선 차로 변경) | **보내지 않음** | - | 위반 후보가 아님 (방향지시등 판정 재료일 뿐) |
+
+| 서버 필드 | 값 |
+|---|---|
+| `video_id` | 작업의 `upload_id` |
+| `scene_id` | `null` (v5에는 장면이 없음. 쓰려면 1 이상 정수) |
+| `track_id` | v5 `track_id`를 **문자열로** (`142` → `"142"`, 영문·숫자·`_`·`-` 128자 이하) |
+| `status` | `"REVIEW_REQUIRED"`(violation_v5 그대로) 또는 `"SUSPECTED"`. 다른 값은 거절. **서버는 둘 다 `SUSPECTED`(위반 의심)로 저장·응답** (상세 `raw`에는 보낸 값이 그대로 남음) |
+| `start_sec` / `cross_sec` / `end_sec` | v5 값 그대로. `0 ≤ start ≤ cross ≤ end ≤ 1200`, `last_frame_time_sec`를 보냈으면 `end ≤ last_frame_time_sec` |
+| `frame_index` | v5 `frame_index` (`frames`보다 작은 정수). 없으면 `null` (`NO_TURN_SIGNAL_CANDIDATE`는 없음) |
+| `bbox` | v5 `bbox_at_confirmation` `[x1, y1, x2, y2]`. 없으면 `null` |
+| `source_type` | v5 `type` 원문 |
+| `limitations` | v5 `limitations` 그대로 (영문 코드 32개 이하) |
+| `details` | 위에서 쓰지 않은 나머지 v5 필드 객체 (예: `boundary_class`, `direction_image`, `indicator_context`, `hatch_context`, `region_source`, `lamp_evidence`, `signal_assessment`, v5 `event_id` → `v5_event_id`). JSON 32KB 이하, NaN·Infinity 불가. **PC 로컬 경로(`evidence_preview.file` 등)는 빼 주세요** |
+
+바깥 필드: `source_sha256` = 작업의 `sha256` (= `events.json`의 `original_source_sha256`이 같아야 함), `frames` = `summary.json`의 `frames_processed`, `fps` = `source_fps`.
+
+클립은 서버가 원본에서 사건 앞뒤 30초로 직접 자르므로 v5의 `clips/` 영상은 보내지 않습니다.
+
+### 11-2. 예 (전체 8종 예시는 [`docs/ai_v3/result_example_v5.json`](ai_v3/result_example_v5.json), 테스트가 이 파일을 그대로 검사함)
+
+```json
+{
+  "video_id": "77bbca62-e57e-4313-8a8a-7a414c64c127",
+  "source_sha256": "6f1c2a9d0b7e4c3f8a5d1e2b9c0f7a6e5d4c3b2a1f0e9d8c7b6a5f4e3d2c1b0a",
+  "frames": 1800,
+  "fps": 30.0,
+  "device": "cuda:0",
+  "last_frame_time_sec": 59.967,
+  "events": [
+    {
+      "video_id": "77bbca62-e57e-4313-8a8a-7a414c64c127",
+      "scene_id": null,
+      "track_id": "215",
+      "kind": "solid_line_candidate",
+      "type": "SOLID_LINE_LANE_CHANGE",
+      "status": "REVIEW_REQUIRED",
+      "start_sec": 12.2,
+      "end_sec": 13.5,
+      "reason": "crossed_solid_white_line",
+      "cross_sec": 12.733,
+      "frame_index": 405,
+      "bbox": [
+        1050,
+        430,
+        1290,
+        610
+      ],
+      "source_type": "SOLID_LINE_CROSSING_CANDIDATE",
+      "limitations": [
+        "image_plane_geometry_only",
+        "boundary_identity_heuristic",
+        "vehicle_ground_point_approximation",
+        "no_ego_motion_or_legal_context_validation"
+      ],
+      "details": {
+        "v5_event_id": 2,
+        "boundary_class": "solid_white",
+        "direction_image": "LEFT",
+        "merged_hypotheses": 1,
+        "indicator_context": {
+          "window_counts": {
+            "INACTIVE": 3
+          },
+          "window_start_sec": 10.733,
+          "window_end_sec": 13.133,
+          "full_visible_windows": 2,
+          "source_sha256_verified": true,
+          "assessment": "INACTIVE_EVIDENCE_REVIEW"
+        }
+      }
+    },
+    {
+      "video_id": "77bbca62-e57e-4313-8a8a-7a414c64c127",
+      "scene_id": null,
+      "track_id": "215",
+      "kind": "no_turn_signal_candidate",
+      "type": "NO_TURN_SIGNAL",
+      "status": "REVIEW_REQUIRED",
+      "start_sec": 12.2,
+      "end_sec": 13.5,
+      "reason": "turn_signal_inactive_during_lane_change",
+      "cross_sec": 12.733,
+      "frame_index": null,
+      "bbox": null,
+      "source_type": "NO_TURN_SIGNAL_CANDIDATE",
+      "limitations": [
+        "lane_change_not_verified",
+        "indicator_model_not_accuracy_validated"
+      ],
+      "details": {
+        "v5_event_id": 3,
+        "source_boundary_class": "solid_white"
+      }
+    }
+  ]
+}
+```
+
+같은 차량·같은 시각의 `SOLID_LINE_LANE_CHANGE`와 `NO_TURN_SIGNAL`은 `kind`가 달라 서로 중복으로 보지 않고 둘 다 저장됩니다.
+같은 결과를 다시 보내면(같은 임대) 그대로 `200`, 내용이 다르면 `409`입니다 (기존과 같음).
 
 ## 휴대폰에서 접속할 때
 
