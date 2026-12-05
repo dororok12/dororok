@@ -61,3 +61,7 @@ gpu_worker/
 # ===== 압축 파일 (gpu_worker.zip 2.2GB 등, 실수로 올라가지 않게) =====
 # 이미 git에 올라간 zip(프론트 dororok (1).zip, dororok-web-dist.zip)은 이 줄과 상관없이 계속 추적된다
 *.zip
+
+# ===== AI 통합본(팀 공유 압축을 푼 폴더)·이전 v4 워커 백업 (git 제외) =====
+DOROROK_AI_*/
+_old_v4_gpu_worker/
