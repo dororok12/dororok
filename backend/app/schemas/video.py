@@ -150,6 +150,21 @@ class EventsAdded(BaseModel):
 
 # ---------- 1·2번 영상 (응답) ----------
 
+class AnalysisProgressOut(BaseModel):
+    """분석 진행률 (GPU 워커 V3.4 이상). 영상이 분석 중이 아니거나 워커가 아직 안 보냈으면 VideoOut.progress=null."""
+    stage: str = Field(description="downloading / loading_models / inference / indicator / rules / plate / taillamp / "
+                                   "clips / submitting (워커) · server_clips / done (서버)", examples=["inference"])
+    stage_label: str = Field(description="화면 표시용 한국어 단계 이름", examples=["객체 인식 중"])
+    progress_percent: int = Field(description="전체 진행률 근사값 0~100. 워커 단계는 최대 95, 서버 클립 생성 중 98, done 100",
+                                  examples=[41])
+    processed_frames: int | None = Field(None, description="객체 인식한 프레임 수 (inference 단계)", examples=[900])
+    total_frames: int | None = Field(None, description="전체 프레임 수", examples=[1800])
+    processing_fps: float | None = Field(None, description="초당 처리 프레임 (inference 단계만)", examples=[6.94])
+    eta_seconds: float | None = Field(None, description="객체 인식 단계의 남은 시간 추정(초). 전체 분석 남은 시간이 아님",
+                                      examples=[129.7])
+    updated_at: datetime | None = Field(None, description="워커가 마지막으로 보낸 시각 (서버 단계는 null)")
+
+
 class VideoOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -170,6 +185,8 @@ class VideoOut(BaseModel):
     clips_waiting: int = Field(0, description="앞·뒤 영상을 기다리는 클립 수 (있으면 status는 processing)", examples=[0])
     source_deleted: bool = Field(False, description="분석이 끝나 원본 영상을 지웠으면 true (클립은 남아 있음). "
                                                     "이후 다시 분석·클립 다시 만들기는 안 됨")
+    progress: AnalysisProgressOut | None = Field(
+        None, description="분석 진행률. 분석 중이 아니거나 워커가 아직 진행률을 안 보냈으면 null (앱은 일반 스피너)")
     created_at: datetime
     updated_at: datetime
 

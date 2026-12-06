@@ -1,7 +1,16 @@
-# 백엔드 API 안내 (앱 연동용) · 0.9.0
+# 백엔드 API 안내 (앱 연동용) · 0.9.1
 
 서버를 띄운 뒤 **http://<서버주소>:8000/docs** 에서 모든 API를 직접 눌러볼 수 있습니다.
 모든 주소 앞에 `/api/v1`이 붙습니다.
+
+> ## 📊 0.9.1: 영상 응답에 분석 진행률 `progress` 추가 → 아래 "2-1"
+>
+> | 바뀐 점 | 앱에서 할 일 |
+> |---|---|
+> | `GET /videos/{id}`, `GET /videos`(목록) 등 영상 응답에 **`progress`** 객체 추가. 분석 중이 아니거나 워커가 아직 안 보냈으면 `null` | 분석 중에는 2~3초마다 `GET /videos/{id}` 조회 → `progress_percent` 게이지 + `stage_label` 표시. `null`이면 지금처럼 스피너 |
+> | 단계: 워커 단계(최대 95%) → 서버 클립 생성 `server_clips` 98% → `done` 100% | **완료 표시는 `status`가 `done`일 때만**. `failed`면 `progress`는 `null`, `error`로 실패 표시 |
+> | `inference`(객체 인식) 단계에서만 `processed_frames`/`total_frames`, `processing_fps`, `eta_seconds`가 채워짐 | 이 단계에서만 프레임·FPS·남은 시간 표시. `eta_seconds`는 **객체 인식 단계의 남은 시간**(전체 아님) |
+> | GPU 워커 전용 `POST /gpu/jobs/{job_id}/progress` 추가 → 아래 "12" (워커 담당용) | - |
 
 > ## 🚧 0.9.0: AI 통합본의 새 위반 **후보** 7종이 사건 목록에 나옵니다 → 아래 "4-1" 표
 >
@@ -104,7 +113,7 @@
    - **전방 영상만**, 블랙박스 파일명 그대로 (`OWD_날짜_시각_F.mp4`). 이어진 1분 영상 여러 개는 **시간 순서대로** 올리면 클립이 가장 빨리 나옵니다
    - **앱은 조각 업로드(1-B번)만 사용합니다.** 끊겨도 이어 올릴 수 있음
    - `POST /videos` 한 번에 올리기(1번)는 테스트·관리용 (Swagger `/docs`, 스크립트에서 빠르게 확인할 때)
-2. `GET /videos/{id}` 를 2~3초마다 조회 → `status`가 `done` 또는 `failed`가 될 때까지
+2. `GET /videos/{id}` 를 2~3초마다 조회 → `status`가 `done` 또는 `failed`가 될 때까지 (분석 중에는 `progress`로 진행률 표시, 아래 "2-1")
 3. `GET /videos/{id}/events` 사건 목록 → 각 사건의 `clip_url`을 플레이어에 넣어 재생
 
 `{id}` 자리에는 서버 UUID 또는 업로드할 때 넣은 팀 공통 영상 ID(`sample01` 등) 둘 다 쓸 수 있습니다.
@@ -302,9 +311,57 @@ val req = Request.Builder().url("$base/api/v1/uploads/$uploadId/chunks/$index").
 |---|---|---|
 | `uploaded` | 저장만 됨, 분석 요청 전 (서버 설정 `AUTO_ANALYZE=false`일 때만) | - |
 | `queued` 🆕 | 분석 대기 중 (앞 영상 분석이 끝나길 기다림) | 계속 조회 |
-| `processing` | AI 분석 + 클립 생성 중. **앞·뒤 영상을 기다리는 클립이 있으면(`clips_waiting` > 0) 그동안에도 processing** | 계속 조회. 클립 단계에선 `clips_done`/`event_count`로 진행률 |
+| `processing` | AI 분석 + 클립 생성 중. **앞·뒤 영상을 기다리는 클립이 있으면(`clips_waiting` > 0) 그동안에도 processing** | 계속 조회. `progress`로 진행률 표시 (아래 "2-1"). 클립 단계에선 `clips_done`/`event_count`도 참고 |
 | `done` | 분석과 클립 작업이 끝남. **사건 0건이어도 done**. 클립이 실패해도 done이므로 사건별 `clip_status`를 확인 | 사건 목록 조회 |
 | `failed` | 실패. `error`에 사유 코드 | 실패 표시 |
+
+### 2-1. 분석 진행률 `progress` 🆕 0.9.1
+
+영상 응답(`GET /videos/{id}`, `GET /videos`, 업로드 완료 응답 등)에 `progress`가 붙습니다. **내 영상만** 조회되므로 남의 영상 진행률은 볼 수 없습니다.
+
+```json
+"progress": {
+  "stage": "inference",
+  "stage_label": "객체 인식 중",
+  "progress_percent": 41,
+  "processed_frames": 900,
+  "total_frames": 1800,
+  "processing_fps": 6.94,
+  "eta_seconds": 129.7,
+  "updated_at": "2026-12-06T15:30:12.123456"
+}
+```
+
+| `stage` | `stage_label` | `progress_percent` (근사) | 누가 정함 |
+|---|---|---:|---|
+| `downloading` | 영상 내려받는 중 | 2 | GPU 워커 |
+| `loading_models` | AI 모델 준비 중 | 5 | GPU 워커 |
+| `inference` | 객체 인식 중 | 8~75 | GPU 워커 |
+| `indicator` | 방향지시등 분석 중 | 75 | GPU 워커 |
+| `rules` | 교통위반 판정 중 | 80 | GPU 워커 |
+| `plate` | 번호판 인식 중 | 85 | GPU 워커 |
+| `taillamp` | 후미등 분석 중 | 89 | GPU 워커 |
+| `clips` | 로컬 증거 미리보기 생성 중 | 92 | GPU 워커 |
+| `submitting` | 서버로 결과 전송 중 | 95 | GPU 워커 |
+| `server_clips` | 증거 클립 만드는 중 | 98 | 서버 (결과를 받아 사건 저장·클립 생성 중. 앞·뒤 영상을 기다리는 동안도 여기) |
+| `done` | 분석 완료 | 100 | 서버 (`status`가 `done`) |
+
+| 영상 `status` | `progress` |
+|---|---|
+| `uploaded`, `queued` | `null` (아직 워커가 안 가져감) |
+| `processing` (워커 분석 중) | 워커가 보낸 최신 값. **워커가 아직 안 보냈거나 진행률을 안 보내는 옛 워커면 `null`** |
+| `processing` (서버 클립 생성 중) | `server_clips`, 98 |
+| `done` | `done`, 100 (나머지 필드는 `null`) |
+| `failed` | `null` (`error`로 실패 표시. 100으로 바꾸지 않음) |
+
+- `processed_frames`·`total_frames`·`processing_fps`·`eta_seconds`는 주로 `inference` 단계에서만 값이 있고 나머지는 `null`. 객체 인식의 실제 비율은 `processed_frames / total_frames`(`total_frames`가 있을 때만).
+- `eta_seconds`는 **객체 인식 단계의 남은 시간 추정**입니다. 전체 분석 남은 시간은 제공하지 않습니다.
+- `progress_percent`는 같은 분석 안에서 줄어들지 않습니다. 단, 워커가 멈춰 작업이 다른 워커에 다시 넘어가면 처음부터 다시 셉니다 (그사이 잠깐 `null`).
+- `updated_at`은 워커가 마지막으로 보낸 시각 (서버 단계 `server_clips`/`done`은 `null`).
+- 빠른 중간 단계는 건너뛸 수 있습니다 (워커가 약 2초마다 최신 값만 보냄).
+- 모르는 `stage`가 와도 화면이 깨지지 않게 `stage_label`을 그대로 표시하세요.
+
+앱 화면 권장: 분석 중(`queued`/`processing`)이면 2~3초마다 `GET /videos/{id}` 조회 → `progress`가 있으면 게이지(`progress_percent`) + `stage_label`, `inference`일 때만 프레임/FPS/남은 시간, `null`이면 스피너. `done`/`failed`가 되면 조회를 멈추고 보관함·사건 목록을 새로고침합니다. 분석 중에도 다른 영상 업로드는 따로 할 수 있습니다.
 
 ### 클립 만들기: 앞뒤 1분 영상 이어 붙이기 🆕 0.6.0
 
@@ -784,6 +841,48 @@ DB 테이블 `turn_signal_observations`·`turn_signal_failures`도 없앴습니�
 
 같은 차량·같은 시각의 `SOLID_LINE_LANE_CHANGE`와 `NO_TURN_SIGNAL`은 `kind`가 달라 서로 중복으로 보지 않고 둘 다 저장됩니다.
 같은 결과를 다시 보내면(같은 임대) 그대로 `200`, 내용이 다르면 `409`입니다 (기존과 같음).
+
+## 12. GPU 워커 전용: 분석 진행률 보내기 🆕 0.9.1 (앱에서는 안 씀)
+
+AI 팀 "도로록 GPU 분석 진행률 연동 규격 (V3.4)"의 서버 쪽입니다. 워커 V3.4가 분석 중 약 2초마다 최신 값을 보냅니다.
+
+`POST /gpu/jobs/{job_id}/progress`
+
+| 머리글 | 값 |
+|---|---|
+| `Authorization` | `Bearer <DOROROK_WORKER_TOKEN>` (claim·heartbeat와 같음) |
+| `X-Lease-Token` | claim 응답의 `lease_token` |
+| `Content-Type` | `application/json` |
+
+```json
+{"sequence": 25, "stage": "inference", "progress_percent": 41, "processed_frames": 900,
+ "total_frames": 1800, "processing_fps": 6.94, "eta_seconds": 129.7}
+```
+
+| 필드 | 규칙 |
+|---|---|
+| `sequence` | 필수. 1 이상 정수. 같은 임대 안에서 증가 |
+| `stage` | 필수. "2-1" 표의 워커 단계 (`downloading` … `submitting`). `server_clips`·`done`은 서버 전용이라 `422` |
+| `progress_percent` | 필수. 0~95 정수 |
+| `processed_frames` | 0 이상 정수 또는 `null`/생략 |
+| `total_frames` | 1 이상 정수 또는 `null`/생략 |
+| `processing_fps` | 0보다 큰 수 또는 `null`/생략 |
+| `eta_seconds` | 0 이상 수 또는 `null`/생략 |
+
+모르는 키는 무시합니다. 본문은 1KB까지.
+
+| 응답 | 언제 |
+|---|---|
+| `204` (본문 없음) | 저장함. **또는** 지금 저장된 것보다 `sequence`가 작거나 같아서 무시함 (오래된 값) |
+| `401` | 워커 토큰이 틀림 |
+| `409 lease_or_result_conflict` | 임대 토큰이 틀림·만료됨, 또는 이미 끝난(결과 제출·실패) 작업의 늦은 진행률 |
+| `413 body_too_large` / `422 invalid_request` | 본문이 너무 큼 / 형식 오류 |
+
+- 같은 임대에서는 `sequence`가 커질 때만 저장하고, `progress_percent`도 줄어들지 않게 둡니다. 임대가 만료돼 작업이 다시 할당되면(새 `lease_token`) 진행률을 처음부터 다시 받습니다 (`sequence`도 1부터 다시 써도 됨).
+- **진행률은 heartbeat를 대신하지 않습니다** (임대 시간을 늘리지 않음). heartbeat·result·failure 계약은 그대로입니다.
+- 진행률 요청이 실패해도(`409`·`5xx`·연결 오류, 이 주소가 없는 0.9.0 이하 서버의 `404`) 워커는 분석과 결과 제출을 계속하면 됩니다.
+- 결과를 받은 뒤 서버 클립 생성 중에는 서버가 `server_clips` 98, 끝나면 `done` 100으로 표시합니다.
+- 저장 위치: GPU 큐 파일(`storage/gpu_queue.db`)의 `gpu_progress` 테이블 (MariaDB 변경 없음). 끝난 작업의 행은 서버가 정리합니다.
 
 ## 휴대폰에서 접속할 때
 

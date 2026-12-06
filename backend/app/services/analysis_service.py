@@ -243,6 +243,8 @@ def poll_gpu() -> None:
                 _fail(db, v, state["error_code"] or "analysis_failed")
     finally:
         db.close()
+    from app.services import progress_service
+    progress_service.prune(q)  # 끝난 작업의 진행률 행 정리
 
 
 def _import_gpu_result(video_id: str) -> None:

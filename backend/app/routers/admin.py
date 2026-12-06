@@ -21,7 +21,7 @@ from app.routers.auth import _user_out
 from app.routers.videos import _event_out, _video_out
 from app.schemas.auth import UserOut
 from app.schemas.video import EventPage, VideoOut
-from app.services import analysis_service, auth_service, video_service
+from app.services import analysis_service, auth_service, progress_service, video_service
 from app.services.auth_service import AuthError
 
 router = APIRouter(prefix="/admin", tags=["admin (관리자)"])
@@ -74,7 +74,8 @@ def _admin_user_out(db: Session, u: User) -> AdminUserOut:
 
 def _admin_videos(db: Session, rows: list[Video]) -> list[AdminVideoOut]:
     emails = {u.id: u.email for u in db.query(User).filter(User.id.in_({v.user_id for v in rows})).all()}
-    return [AdminVideoOut(**_video_out(v).model_dump(), user_id=v.user_id, user_email=emails.get(v.user_id))
+    progress = progress_service.for_videos(rows)
+    return [AdminVideoOut(**_video_out(v, progress[v.id]).model_dump(), user_id=v.user_id, user_email=emails.get(v.user_id))
             for v in rows]
 
 

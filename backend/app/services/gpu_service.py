@@ -7,14 +7,20 @@
     GPU PC 워커가 /gpu/jobs/claim 으로 작업을 가져가 원본을 내려받고 분석
     워커가 /gpu/jobs/<job>/result 로 결과를 보냄 → 큐 상태 completed
     이 파일의 폴러가 몇 초마다 큐 상태를 보고 사건 저장·클립 생성을 작업 스레드에 넘긴다
+    분석 중에는 워커가 /gpu/jobs/<job>/progress 로 진행률을 보낸다 (이 파일에서 처리, services/progress_service.py)
 """
+import asyncio
+import hmac
+import re
+import sqlite3
 import threading
 import time
 from functools import lru_cache
 
 from app.config import gpu_queue_db, settings, uploads_root
-from app.gpu_dispatch.server import create_app
+from app.gpu_dispatch.server import TooLarge, answer, create_app, json_body
 from app.gpu_dispatch.store import Conflict, Queue
+from app.services import progress_service
 
 __all__ = ["Conflict", "cancel_queued", "leased_job", "queue", "worker_app", "start_poll_loop", "worker_last_seen",
            "job_counts"]
@@ -27,7 +33,40 @@ _last_seen: float | None = None
 @lru_cache(maxsize=1)
 def queue() -> Queue:
     uploads_root().mkdir(parents=True, exist_ok=True)
-    return Queue(gpu_queue_db(), uploads_root())
+    q = Queue(gpu_queue_db(), uploads_root())
+    with q._db() as db:
+        db.execute(progress_service.CREATE_TABLE)
+    return q
+
+
+_PROGRESS_PATH = re.compile(r"/jobs/([a-f0-9]{32})/progress")
+
+
+async def _progress(scope, receive, send, raw, headers, job_id):
+    """POST /gpu/jobs/{job_id}/progress. 인증·임대 검사는 받은 큐 앱(heartbeat)과 같은 규칙.
+
+    204: 저장했거나 오래된 sequence라 무시함 / 409: 임대 틀림·만료·이미 끝난 작업 / 422: 본문 형식 오류
+    """
+    if scope["method"] != "POST":
+        return await answer(send, 405, {"detail": "method_not_allowed"})
+    try:
+        token = headers.get(b"x-lease-token", b"")
+        if (sum(k == b"x-lease-token" for k, v in raw) != 1
+                or not re.fullmatch(rb"[A-Za-z0-9_-]{1,256}", token)):
+            raise Conflict()
+        payload = await json_body(receive, headers, progress_service.MAX_BODY)
+        await asyncio.to_thread(progress_service.record, queue(), job_id, token.decode("ascii"), payload)
+        return await answer(send, 204)
+    except TooLarge:
+        return await answer(send, 413, {"detail": "body_too_large"})
+    except Conflict:
+        return await answer(send, 409, {"detail": "lease_or_result_conflict"})
+    except (ValueError, TypeError, KeyError, RecursionError, OverflowError):
+        return await answer(send, 422, {"detail": "invalid_request"})
+    except ConnectionAbortedError:
+        return
+    except (OSError, sqlite3.Error):
+        return await answer(send, 503, {"detail": "storage_unavailable"})
 
 
 def worker_app():
@@ -36,10 +75,25 @@ def worker_app():
     받은 앱은 고치지 않고 감싸서, 토큰이 맞은 요청(응답이 401이 아닌 것)마다 접속 시각을 적는다 (관리자 대기열 화면용).
     """
     inner = create_app(queue(), settings.dororok_worker_token)
+    expected = b"Bearer " + settings.dororok_worker_token.encode("ascii")
 
     async def app(scope, receive, send):
+        global _last_seen
         if scope["type"] != "http":
             return await inner(scope, receive, send)
+        path, mount = scope["path"], scope.get("root_path", "").rstrip("/")
+        if mount and path.startswith(mount + "/"):
+            path = path[len(mount):]
+        if path.startswith("/gpu/"):
+            path = path[4:]
+        if (match := _PROGRESS_PATH.fullmatch(path)) is not None:
+            raw = [(k.lower(), v) for k, v in scope["headers"]]
+            headers = dict(raw)
+            if (sum(k == b"authorization" for k, v in raw) != 1
+                    or not hmac.compare_digest(headers.get(b"authorization", b""), expected)):
+                return await answer(send, 401, {"detail": "unauthorized"})
+            _last_seen = time.time()
+            return await _progress(scope, receive, send, raw, headers, match.group(1))
 
         async def send_and_mark(message):
             global _last_seen

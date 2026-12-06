@@ -16,7 +16,7 @@ from app.models.video import VideoStatus
 from app.schemas.video import (LEGACY_TYPES, REASON_LABELS, STATUS_LABELS, TYPE_LABELS, EventDetailOut,
                                EventOut, EventPage, EventsAdded, EventsIn, VideoOut)
 from app.security import sign_clip, verify_clip_sig
-from app.services import analysis_service, retention_service, upload_limit, video_service
+from app.services import analysis_service, progress_service, retention_service, upload_limit, video_service
 
 router = APIRouter(tags=["videos"])
 _optional_bearer = HTTPBearer(auto_error=False)
@@ -32,8 +32,13 @@ def _video_or_404(db: Session, video_id: str, user: User) -> Video:
     return video
 
 
-def _video_out(v: Video) -> VideoOut:
+_UNSET = object()
+
+
+def _video_out(v: Video, progress=_UNSET) -> VideoOut:
+    """progress를 안 주면 이 영상 하나만 큐에서 읽는다. 목록은 progress_service.for_videos로 한 번에 읽어 넘긴다."""
     out = VideoOut.model_validate(v)
+    out.progress = progress_service.for_videos([v])[v.id] if progress is _UNSET else progress
     out.event_count = len(v.events)
     out.clips_done = sum(e.clip_status == ClipStatus.DONE for e in v.events)
     out.clips_waiting = sum(e.clip_status == ClipStatus.WAITING for e in v.events)
@@ -105,15 +110,20 @@ def upload_video(
 
 @router.get("/videos", response_model=list[VideoOut], summary="영상 목록")
 def list_videos(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    """내가 올린 영상만 최신순으로."""
-    return [_video_out(v) for v in db.query(Video).filter(Video.user_id == user.id).order_by(Video.created_at.desc()).all()]
+    """내가 올린 영상만 최신순으로. 분석 중인 영상은 progress에 진행률이 들어 있다."""
+    rows = db.query(Video).filter(Video.user_id == user.id).order_by(Video.created_at.desc()).all()
+    progress = progress_service.for_videos(rows)
+    return [_video_out(v, progress[v.id]) for v in rows]
 
 
 @router.get("/videos/{video_id}", response_model=VideoOut, summary="2. 영상 상태 조회")
 def get_video(video_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """status: queued(분석 대기) → processing(분석·클립 생성 중) → done. 실패하면 failed + error.
 
-    앞·뒤 영상을 기다리는 클립(clips_waiting)이 있으면 그동안 processing에 머문다 (최대 CLIP_WAIT_SEC)."""
+    앞·뒤 영상을 기다리는 클립(clips_waiting)이 있으면 그동안 processing에 머문다 (최대 CLIP_WAIT_SEC).
+
+    progress: 분석 진행률 (없으면 null). 워커 단계 0~95 → 서버 클립 생성 중 server_clips 98 → done 100.
+    분석 중에는 2~3초마다 이 API를 다시 불러 갱신한다."""
     return _video_out(_video_or_404(db, video_id, user))
 
 

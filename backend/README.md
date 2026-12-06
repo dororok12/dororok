@@ -26,7 +26,8 @@ app/
 │   ├── analysis_service.py  분석 대기열 → 사건 저장(중복 방지) → 클립 생성
 │   ├── clip_plan.py         클립 구간 정하기 (앞·뒤 1분 영상 이어 붙이기, 기다리기)
 │   ├── recording.py         블랙박스 파일명(OWD_날짜_시각_F)에서 촬영 시각 읽기
-│   ├── gpu_service.py       GPU 작업 큐 연결 (ANALYZER=real)
+│   ├── gpu_service.py       GPU 작업 큐 연결 (ANALYZER=real), 워커 진행률 주소 /gpu/jobs/<job>/progress
+│   ├── progress_service.py  분석 진행률 저장(큐 SQLite의 gpu_progress)·영상 응답의 progress 만들기
 │   └── media.py             ffmpeg/ffprobe 호출
 ├── gpu_dispatch/ GPU 워커용 작업 큐와 /gpu/jobs API (AI 담당이 준 코드, 수정하지 않음)
 └── analyzer/    AI 분석기 연결
@@ -85,6 +86,7 @@ storage/         (git 제외)
    예전 `storage/videos`, `storage/clips` 폴더도 지워도 됩니다.
    **0.5.0(로그인 도입)에서 올라온 경우**: 개발용 DB는 위처럼 지우고 다시 띄우는 게 가장 쉽습니다. 지우기 싫으면 서버를 한 번 켠 뒤 `migrations/001_add_user_id.sql`을 실행합니다. `.env`에 `JWT_SECRET`(32자 이상, `.env.example` 참고)을 꼭 넣어야 서버가 켜집니다.
    **0.5.x에서 올라온 경우(0.6.0, 앞뒤 영상 이어 자르기)**: 마찬가지로 DB를 지우거나, `migrations/002_linked_clips.sql`을 실행합니다.
+   **0.9.0에서 올라온 경우(0.9.1, 분석 진행률)**: DB·`.env` 변경 없음. 코드만 바꾸고 서버를 다시 켜면 됩니다. 진행률은 GPU 큐 파일(`storage/gpu_queue.db`)에 새 테이블 `gpu_progress`로 저장되고 서버가 켜질 때 자동으로 만들어집니다. 워커 V3.4 이상이 `POST /gpu/jobs/{job_id}/progress`를 보내면 영상 응답에 `progress`가 나옵니다 (docs/API.md "2-1", "12").
    **0.8.x에서 올라온 경우(0.9.0, AI 통합본 위반 후보 7종)**: `.env` 변경 없음. 코드만 바꾸고 서버를 다시 켜면 됩니다. 방향지시등 관측 기능(0.7.1)은 없앴습니다. 예전 DB에 남은 테이블 2개는 `migrations/005_drop_turn_signal_observations.sql`로 지웁니다 (안 지워도 서버는 동작함). 새 `type`·라벨 표는 docs/API.md "4-1", 워커 결과 형식은 "11".
    **0.8.0에서 올라온 경우(0.8.1, 실패한 영상의 원본 남기기)**: DB 변경 없음. 실패한 영상의 원본을 기한 두고 지우려면 `.env`에 `FAILED_SOURCE_KEEP_DAYS`(일, 기본 0 = 무기한 보관)를 넣습니다.
    **0.7.x에서 올라온 경우(0.8.0, 관리자 웹 `/admin/`)**: DB·`.env` 변경 없음. 코드만 바꾸고 서버를 다시 켜면 됩니다. 관리자 웹은 `http://localhost:8000/admin/` (docs/API.md "7").
