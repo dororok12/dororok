@@ -37,12 +37,12 @@
   </nav>
 
   <div id="tab-dashboard" class="tab" hidden>
-    <h2>대시보드 <button class="refresh">새로고침</button></h2>
+    <div class="tab-head"><h2>대시보드</h2><button class="refresh">새로고침</button></div>
     <div id="dashboard-body"></div>
   </div>
 
   <div id="tab-users" class="tab" hidden>
-    <h2>회원 관리</h2>
+    <div class="tab-head"><h2>회원 관리</h2></div>
     <form id="users-filter" class="filters">
       <input name="q" placeholder="이름·이메일 검색">
       <select name="role"><option value="">전체 역할</option><option value="user">일반</option><option value="admin">관리자</option></select>
@@ -54,7 +54,7 @@
   </div>
 
   <div id="tab-videos" class="tab" hidden>
-    <h2>전체 영상</h2>
+    <div class="tab-head"><h2>전체 영상</h2></div>
     <form id="videos-filter" class="filters">
       <select name="status">
         <option value="">전체 상태</option><option value="uploaded">uploaded</option><option value="queued">queued (대기)</option>
@@ -67,7 +67,7 @@
   </div>
 
   <div id="tab-events" class="tab" hidden>
-    <h2>전체 사건</h2>
+    <div class="tab-head"><h2>전체 사건</h2></div>
     <form id="events-filter" class="filters">
       <select name="type"><option value="">전체 유형</option><option value="RED_LIGHT">신호위반</option>
         <option value="NO_TURN_SIGNAL">방향지시등 미점멸 차로 변경</option><option value="SOLID_LINE_LANE_CHANGE">백색 실선 차로 변경</option>
@@ -89,7 +89,7 @@
   </div>
 
   <div id="tab-queue" class="tab" hidden>
-    <h2>분석 대기열 <button class="refresh">새로고침</button></h2>
+    <div class="tab-head"><h2>분석 대기열</h2><button class="refresh">새로고침</button></div>
     <div id="queue-body"></div>
   </div>
 </section>

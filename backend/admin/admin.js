@@ -69,8 +69,14 @@ function formParams(form) {
 
 function table(headers, rows) {
   if (!rows.length) return "<p class='hint'>항목이 없어요.</p>";
-  return `<table><thead><tr>${headers.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead>` +
-    `<tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  return `<div class="table-wrap"><table><thead><tr>${headers.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead>` +
+    `<tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+}
+
+// 숫자 카드 묶음 (대시보드·대기열 위쪽 요약)
+function statCards(items) {
+  return `<div class="stats">${items.map(([label, value]) =>
+    `<div class="stat"><div class="label">${esc(label)}</div><div class="value">${esc(value)}</div></div>`).join("")}</div>`;
 }
 
 function pager(total, offset, onMove) {
@@ -158,14 +164,15 @@ loaders.dashboard = () => run(async () => {
   const s = await api("GET", "/admin/stats");
   const kv = (obj) => table(["값", "개수"], Object.entries(obj).map(([k, v]) => [esc(k || "(없음)"), esc(v)]));
   $("#dashboard-body").innerHTML =
-    table(["항목", "값"], [
-      ["회원 수", esc(s.users)], ["관리자 수", esc(s.admins)], ["원본이 남은 영상", esc(s.sources_kept)],
-      ["원본 저장 공간 (uploads)", esc(fmtBytes(s.storage_bytes.uploads))],
-      ["클립 저장 공간 (clips)", esc(fmtBytes(s.storage_bytes.clips))],
+    statCards([
+      ["회원 수", s.users], ["관리자 수", s.admins], ["원본이 남은 영상", s.sources_kept],
+      ["원본 저장 공간 (uploads)", fmtBytes(s.storage_bytes.uploads)],
+      ["클립 저장 공간 (clips)", fmtBytes(s.storage_bytes.clips)],
     ]) +
-    "<h3>영상 상태별</h3>" + kv(s.videos_by_status) +
-    "<h3>사건 유형별</h3>" + kv(s.events_by_type) +
-    "<h3>클립 상태별</h3>" + kv(s.events_by_clip_status);
+    `<div class="grid-3">` +
+    "<section><h3>영상 상태별</h3>" + kv(s.videos_by_status) + "</section>" +
+    "<section><h3>사건 유형별</h3>" + kv(s.events_by_type) + "</section>" +
+    "<section><h3>클립 상태별</h3>" + kv(s.events_by_clip_status) + "</section></div>";
 });
 
 // ---------- 2. 회원 관리 ----------
@@ -184,11 +191,12 @@ loaders.users = () => run(async () => {
       esc(u.email || "-"), u.role === "admin" ? "<b>관리자</b>" : "일반", esc(u.login_type),
       `<button data-act="uploads" data-id="${u.user_id}" title="올린 영상 목록 펼치기">▸ ${esc(u.video_count)}개</button>`,
       esc(u.event_count), esc(fmtServerTime(u.created_at)),
-      `<button data-act="detail" data-id="${u.user_id}">상세</button> ` +
+      `<div class="actions"><button data-act="detail" data-id="${u.user_id}">상세</button> ` +
       (u.user_id === me.user_id ? "<span class='small'>(나)</span>" :
         `<button data-act="role" data-id="${u.user_id}" data-role="${u.role === "admin" ? "user" : "admin"}">` +
         `${u.role === "admin" ? "관리자 해제" : "관리자 지정"}</button> ` +
-        `<button data-act="delete" data-id="${u.user_id}" data-name="${esc(u.name)}" class="danger">강제 탈퇴</button>`),
+        `<button data-act="delete" data-id="${u.user_id}" data-name="${esc(u.name)}" class="danger">강제 탈퇴</button>`) +
+      "</div>",
     ]));
   body.appendChild(pager(page.total, usersOffset, (o) => { usersOffset = o; loaders.users(); }));
 });
@@ -209,9 +217,9 @@ $("#users-body").addEventListener("click", (e) => run(async () => {
         ["이름", esc(u.name)], ["이메일", esc(u.email || "-")], ["역할", esc(u.role)], ["가입 방식", esc(u.login_type)],
         ["영상 수", esc(u.video_count)], ["사건 수", esc(u.event_count)], ["가입일", esc(fmtServerTime(u.created_at))],
       ]) +
-      `<button data-goto="videos" data-id="${u.user_id}">이 회원 영상 보기</button> ` +
+      `<div class="actions"><button data-goto="videos" data-id="${u.user_id}">이 회원 영상 보기</button> ` +
       `<button data-goto="events" data-id="${u.user_id}">이 회원 사건 보기</button> ` +
-      `<button data-goto="close">닫기</button>`;
+      `<button data-goto="close">닫기</button></div>`;
   } else if (b.dataset.act === "role") {
     const role = b.dataset.role;
     if (!confirm(role === "admin" ? `회원 #${id}을(를) 관리자로 지정할까요?` : `회원 #${id}의 관리자 권한을 해제할까요?`)) return;
@@ -387,8 +395,8 @@ loaders.queue = () => run(async () => {
   const jobs = Object.entries(g.jobs_by_state || {}).map(([k, v]) => `${esc(k)} ${esc(v)}`).join(", ");
   const n = q.counts;
   $("#queue-body").innerHTML =
-    `<p>${gpu}${jobs ? `<br><span class="small">GPU 작업 큐: ${jobs}</span>` : ""}</p>` +
-    table(["대기 (queued)", "분석 중 (processing)", "실패 (failed)"], [[esc(n.queued), esc(n.processing), esc(n.failed)]]) +
+    `<div class="panel">${gpu}${jobs ? `<br><span class="small">GPU 작업 큐: ${jobs}</span>` : ""}</div>` +
+    statCards([["대기 (queued)", n.queued], ["분석 중 (processing)", n.processing], ["실패 (failed)", n.failed]]) +
     `<p><button id="cancel-queued" class="danger" ${n.queued ? "" : "disabled"}>대기 영상 모두 취소 (${esc(n.queued)}건)</button></p>` +
     `<h3>대기 중 (${esc(n.queued)}건, 분석 순서)</h3>` + table(VIDEO_HEAD, q.queued.map((v) => videoRow(v, false))) +
     `<h3>분석 중 (${esc(n.processing)}건)</h3>` + table(VIDEO_HEAD, q.processing.map((v) => videoRow(v, false))) +
