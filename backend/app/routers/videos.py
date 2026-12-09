@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.db import get_db
 from app.deps import get_current_user, user_from_token
+from app.analyzer import event_extras
 from app.models import Event, User, Video
 from app.models.event import ClipStatus
 from app.models.video import VideoStatus
@@ -67,6 +68,8 @@ def _event_fields(e: Event) -> dict:
         "recorded_at": e.video.recorded_at,
         "original_filename": e.video.original_filename,
         "occurred_at": e.video.recorded_at + timedelta(seconds=e.start_sec) if e.video.recorded_at else None,
+        **event_extras.plate(e.raw),
+        "location": event_extras.location(e.raw),
     }
     if e.clip_status == ClipStatus.DONE:
         d["clip_url"] = f"{settings.public_base_url}{settings.api_prefix}/events/{e.id}/clip?sig={sign_clip(e.id)}"

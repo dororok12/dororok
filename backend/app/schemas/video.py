@@ -72,6 +72,23 @@ class EventsIn(BaseModel):
 
 # ---------- 4번 사건 목록·상세 (응답) ----------
 
+class EventLocationOut(BaseModel):
+    """촬영 위치 (0.9.2, GPU 워커 v3.4 이상). **촬영 차량** 블랙박스 화면의 GPS와 그 주소. 사건 차량 위치로 확인된 값이 아님."""
+    latitude: float | None = Field(None, description="위도. 블랙박스 화면 좌표를 못 읽었으면 null", examples=[37.47236])
+    longitude: float | None = Field(None, description="경도. 블랙박스 화면 좌표를 못 읽었으면 null", examples=[127.12216])
+    address: str | None = Field(None, description="화면·신고서용 주소: 도로명 주소, 없으면 지번 주소, 둘 다 없으면 null",
+                                examples=["서울특별시 송파구 장지동 704-3"])
+    road_address: str | None = Field(None, description="도로명 주소", examples=[None])
+    jibun_address: str | None = Field(None, description="지번 주소", examples=["서울특별시 송파구 장지동 704-3"])
+    gps_status: str | None = Field(None, description="ok = 좌표 읽음. 그 밖의 값은 못 읽은 이유 (AI 워커 코드 그대로)",
+                                   examples=["ok"])
+    address_status: str | None = Field(None, description="ok = 주소 찾음. near_parcel_boundary·no_address·"
+                                       "gps_unreadable 등은 주소 없음 (AI 워커 코드 그대로)", examples=["ok"])
+    position_reference: str | None = Field(None, description="위치 기준 (dashcam_at_event_time = 사건 시각의 촬영 차량 위치)",
+                                           examples=["dashcam_at_event_time"])
+    verified: bool = Field(False, description="항상 false. 신고 전에 사용자가 위치를 확인·수정하게 하세요")
+
+
 class EventOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -97,6 +114,13 @@ class EventOut(BaseModel):
     lane: str | None = Field(examples=["unknown"])
     signal_state: str | None = Field(description="이 차로 신호 색 (확정 못 하면 null)", examples=[None])
     review_notes: dict[str, Any] | None = Field(None, description="사람이 손으로 붙인 한국어 설명 (있을 때만)")
+
+    # 번호판·촬영 위치 (0.9.2, GPU 워커 v3.4 이상. 예전 결과는 null)
+    plate_text: str | None = Field(None, description="번호판 번호. AI가 확정(CONFIRMED)했을 때만 있고 아니면 null",
+                                   examples=["12가3456"])
+    plate_status: str | None = Field(None, description="CONFIRMED(확정) / UNKNOWN(못 읽음) / null(번호판 판독 안 함)",
+                                     examples=["CONFIRMED"])
+    location: EventLocationOut | None = Field(None, description="촬영 위치(촬영 차량 GPS·주소). 위치 정보가 없는 결과면 null")
 
     # 촬영 시각
     recorded_at: datetime | None = Field(None, description="이 영상 촬영 시작 시각 (파일명에서 읽음, 형식이 다르면 null)",

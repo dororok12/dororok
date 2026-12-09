@@ -8,6 +8,16 @@ const PAGE = 50;
 const $ = (sel) => document.querySelector(sel);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmtTime = (v) => (v ? String(v).replace("T", " ").slice(0, 19) : "-");
+// 서버가 찍은 시각(created_at 등)은 시간대 표시 없는 UTC로 온다 (docs/API.md "시간 필드").
+// 그대로 자르면 9시간 늦게 보이므로 한국 시간(UTC+9)으로 바꿔 보여 준다. 보는 PC의 시간대와 상관없이 항상 한국 시간.
+// occurred_at·recorded_at(블랙박스 파일명에서 읽은 촬영 시각)은 이미 한국 시간이라 fmtTime을 그대로 쓴다.
+const fmtServerTime = (v) => {
+  if (!v) return "-";
+  const s = String(v);
+  const d = new Date(/(?:[zZ]|[+-]\d{2}:?\d{2})$/.test(s) ? s : s.replace(/(\.\d{3})\d+$/, "$1") + "Z");
+  if (Number.isNaN(d.getTime())) return fmtTime(v);
+  return new Date(d.getTime() + 9 * 3600e3).toISOString().replace("T", " ").slice(0, 19);
+};
 const fmtBytes = (n) => {
   if (n == null) return "-";
   const u = ["B", "KB", "MB", "GB", "TB"];
@@ -170,7 +180,7 @@ loaders.users = () => run(async () => {
     ["ID", "이름", "이메일", "역할", "가입 방식", "영상", "사건", "가입일", ""],
     page.items.map((u) => [
       esc(u.user_id), esc(u.name), esc(u.email || "-"), u.role === "admin" ? "<b>관리자</b>" : "일반",
-      esc(u.login_type), esc(u.video_count), esc(u.event_count), esc(fmtTime(u.created_at)),
+      esc(u.login_type), esc(u.video_count), esc(u.event_count), esc(fmtServerTime(u.created_at)),
       `<button data-act="detail" data-id="${u.user_id}">상세</button> ` +
       (u.user_id === me.user_id ? "<span class='small'>(나)</span>" :
         `<button data-act="role" data-id="${u.user_id}" data-role="${u.role === "admin" ? "user" : "admin"}">` +
@@ -192,7 +202,7 @@ $("#users-body").addEventListener("click", (e) => run(async () => {
       `<h3>회원 상세 #${esc(u.user_id)}</h3>` +
       table(["항목", "값"], [
         ["이름", esc(u.name)], ["이메일", esc(u.email || "-")], ["역할", esc(u.role)], ["가입 방식", esc(u.login_type)],
-        ["영상 수", esc(u.video_count)], ["사건 수", esc(u.event_count)], ["가입일", esc(fmtTime(u.created_at))],
+        ["영상 수", esc(u.video_count)], ["사건 수", esc(u.event_count)], ["가입일", esc(fmtServerTime(u.created_at))],
       ]) +
       `<button data-goto="videos" data-id="${u.user_id}">이 회원 영상 보기</button> ` +
       `<button data-goto="events" data-id="${u.user_id}">이 회원 사건 보기</button> ` +
@@ -228,7 +238,7 @@ $("#user-detail").addEventListener("click", (e) => {
 let videosOffset = 0;
 
 const videoRow = (v, withDelete = true) => [
-  esc(fmtTime(v.created_at)), esc(v.original_filename) + `<br><span class="small">${esc(v.id)}</span>`,
+  esc(fmtServerTime(v.created_at)), esc(v.original_filename) + `<br><span class="small">${esc(v.id)}</span>`,
   esc(v.user_email || "-") + (v.user_id ? ` <span class="small">#${esc(v.user_id)}</span>` : ""),
   esc(v.status) + (v.error ? `<br><span class="danger">${esc(v.error)}</span>` : ""),
   esc(fmtSec(v.duration_sec)), esc(fmtBytes(v.size_bytes)), esc(`${v.event_count} / 클립 ${v.clips_done}`),
@@ -261,15 +271,28 @@ $("#videos-body").addEventListener("click", (e) => run(async () => {
 let eventsOffset = 0;
 let eventsById = {};
 
+// 0.9.2 번호판·촬영 위치 (GPU 워커 v3.4 이상). 위치는 촬영 차량 GPS라 사건 차량 위치로 확인된 값이 아님
+const plateCell = (ev) => ev.plate_text ? `<b>${esc(ev.plate_text)}</b>`
+  : `<span class="small">${ev.plate_status ? "번호판 미확정" : "번호판 정보 없음"}</span>`;
+const locationCell = (loc) => {
+  if (!loc) return '<span class="small">위치 정보 없음</span>';
+  const where = loc.address || (loc.latitude != null ? `${loc.latitude}, ${loc.longitude}` : null);
+  if (!where) return `<span class="small">위치 못 읽음 (${esc(loc.gps_status || loc.address_status || "-")})</span>`;
+  const map = loc.latitude != null
+    ? ` <a href="https://map.kakao.com/link/map/${encodeURIComponent("촬영 위치")},${Number(loc.latitude)},${Number(loc.longitude)}" target="_blank" rel="noopener">지도</a>` : "";
+  return `<span class="small">${esc(where)}${map}</span>`;
+};
+
 loaders.events = () => run(async () => {
   const f = formParams($("#events-filter"));
   const page = await api("GET", `/admin/events${qs({ ...f, limit: PAGE, offset: eventsOffset })}`);
   eventsById = Object.fromEntries(page.items.map((ev) => [ev.id, ev]));
   const body = $("#events-body");
   body.innerHTML = table(
-    ["ID", "사건 시각", "유형", "판정", "사유", "클립", "영상 파일", ""],
+    ["ID", "사건 시각", "유형", "판정", "사유", "번호판 · 촬영 위치", "클립", "영상 파일", ""],
     page.items.map((ev) => [
       esc(ev.id), esc(fmtTime(ev.occurred_at)), esc(ev.type_label), esc(ev.status_label), esc(ev.reason_label || "-"),
+      plateCell(ev) + "<br>" + locationCell(ev.location),
       esc(ev.clip_status) + (ev.clip_error ? `<br><span class="danger">${esc(ev.clip_error)}</span>` : ""),
       esc(ev.original_filename || "-") + `<br><span class="small">${esc(ev.video_id)}</span>`,
       ev.clip_url ? `<button data-play="${ev.id}">재생</button>` : "",

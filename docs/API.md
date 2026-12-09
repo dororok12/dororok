@@ -1,7 +1,16 @@
-# 백엔드 API 안내 (앱 연동용) · 0.9.1
+# 백엔드 API 안내 (앱 연동용) · 0.9.2
 
 서버를 띄운 뒤 **http://<서버주소>:8000/docs** 에서 모든 API를 직접 눌러볼 수 있습니다.
 모든 주소 앞에 `/api/v1`이 붙습니다.
+
+> ## 🚗 0.9.2: 사건 응답에 **번호판 `plate_text`**·**촬영 위치 `location`** 추가 → 아래 "4-2"
+>
+> | 바뀐 점 | 앱에서 할 일 |
+> |---|---|
+> | 사건 목록·상세(`GET /videos/{id}/events`, `GET /events`, `GET /events/{id}`)에 `plate_text`, `plate_status`, `location` 추가 (GPU 워커 v3.4 이상 결과만 값이 있음) | 신고 초안의 **차량 번호**·**위반 장소** 칸을 이 값으로 미리 채우기 |
+> | `plate_text`는 AI가 번호판을 **확정했을 때만** 문자열, 아니면 `null` | `null`이면 빈 칸으로 두고 사용자가 입력 |
+> | `location.address`는 도로명 주소, 없으면 지번 주소. 좌표는 `latitude`/`longitude` | 주소가 `null`이면 빈 칸. **촬영 차량 위치**(`verified: false`)라 사용자가 확인·수정하게 하기 |
+> | 예전 결과나 위치 정보가 없는 사건은 `plate_text`·`plate_status`·`location`이 모두 `null` | `null` 처리 (기존 필드는 그대로) |
 
 > ## 📊 0.9.1: 영상 응답에 분석 진행률 `progress` 추가 → 아래 "2-1"
 >
@@ -461,6 +470,20 @@ val req = Request.Builder().url("$base/api/v1/uploads/$uploadId/chunks/$index").
     "image": "sample01_모닝_근거.jpg"
   },
 
+  "plate_text": "12가3456",
+  "plate_status": "CONFIRMED",
+  "location": {
+    "latitude": 37.47236,
+    "longitude": 127.12216,
+    "address": "서울특별시 송파구 장지동 704-3",
+    "road_address": null,
+    "jibun_address": "서울특별시 송파구 장지동 704-3",
+    "gps_status": "ok",
+    "address_status": "ok",
+    "position_reference": "dashcam_at_event_time",
+    "verified": false
+  },
+
   "clip_status": "done",
   "clip_url": "http://localhost:8000/api/v1/events/1/clip?sig=...",
   "clip_start_sec": 0.0,
@@ -507,6 +530,8 @@ val req = Request.Builder().url("$base/api/v1/uploads/$uploadId/chunks/$index").
 | `track_id` 🆕 | 차량 추적 ID (예전 `vehicle_id`) |
 | `frame_range` 🆕 | 원본 프레임 번호 구간 (정답표 대조용) |
 | `review_notes` 🆕 | 사람이 손으로 붙인 한국어 설명. **보통 `null`** — 워커(real)·mock 결과에는 없고, 3번으로 설명이 든 JSON을 직접 넣었을 때만 있습니다. `null`이면 화면에서 숨기세요 |
+| `plate_text` / `plate_status` 🆕 0.9.2 | 번호판 번호 / 판독 상태. 자세히는 "4-2" |
+| `location` 🆕 0.9.2 | 촬영 위치(촬영 차량 GPS·주소). 없으면 `null`. 자세히는 "4-2" |
 | `recorded_at` / `occurred_at` 🆕 | 이 영상 촬영 시작 시각 / 사건 시각(= `recorded_at + start_sec`, 신고 위반 일시). 파일명 형식이 다르면 둘 다 `null` |
 | `clip_status` | `pending`(만들 차례) / `waiting` 🆕(앞·뒤 영상 기다림) / `done` / `failed` |
 | `clip_start_sec` / `clip_end_sec` | 클립 구간. **이 영상 시작 = 0초 기준** (`start_sec-30초` ~ `end_sec+30초`). 앞 영상을 붙였으면 음수(-13.4 = 이 영상 시작 13.4초 전), 뒤 영상을 붙였으면 영상 길이보다 큼. 앞뒤 영상이 없으면 이 영상 시작·끝에서 잘림 |
@@ -584,6 +609,35 @@ export const STATUS_LABELS = {
   UNDETERMINED: "판단 보류",
 };
 ```
+
+## 4-2. 번호판·촬영 위치 🆕 0.9.2 (신고 초안 자동 입력용)
+
+GPU 워커 v3.4 이상이 분석한 사건에만 값이 있습니다. 예전에 분석한 사건, 3번으로 직접 넣은 사건은 보통 셋 다 `null`입니다.
+목록(`GET /videos/{id}/events`, `GET /events`)과 상세(`GET /events/{id}`), 관리자 `GET /admin/events`에 똑같이 나옵니다.
+
+**번호판**
+
+| `plate_status` | `plate_text` | 뜻 · 앱 처리 |
+|---|---|---|
+| `CONFIRMED` | `"12가3456"` | 같은 차량을 여러 프레임에서 같은 번호로 읽음. 신고 초안 차량 번호에 미리 채우기 (사용자가 고칠 수 있게) |
+| `UNKNOWN` | `null` | 번호판을 읽으려 했지만 확정 못 함 (번호판이 작거나 가림, 차량 움직임 미확인 등). 빈 칸 |
+| `null` | `null` | 번호판 판독을 안 한 결과 (예전 결과). 빈 칸 |
+
+**촬영 위치 `location`** (없으면 `null`)
+
+| 필드 | 설명 |
+|---|---|
+| `address` | **화면·신고서에 쓸 주소**. 도로명 주소, 없으면 지번 주소, 둘 다 없으면 `null` |
+| `road_address` / `jibun_address` | 도로명 / 지번 주소 (각각 없으면 `null`). 지금 AI 오프라인 주소 변환은 지번만 주는 경우가 많음 |
+| `latitude` / `longitude` | 블랙박스 화면에 찍힌 GPS 좌표. 못 읽었으면 둘 다 `null`. 지도 표시에 사용 |
+| `gps_status` | `ok` = 좌표 읽음. 그 밖의 값(`gps_unreadable` 등)은 못 읽은 이유 |
+| `address_status` | `ok` = 주소 찾음. `near_parcel_boundary`(필지 경계 근처라 주소 보류), `no_address`, `gps_unreadable`, `offline_data_missing` 등은 주소 없음 |
+| `position_reference` | `dashcam_at_event_time` = 사건 시각의 **촬영 차량** 위치 |
+| `verified` | **항상 `false`**. 위반 차량이 아니라 촬영 차량(내 차) 위치이고 현장 확인 전 값 |
+
+- 상태 코드는 AI 쪽 코드가 그대로 옵니다. 앱은 `ok`인지만 보고, 나머지는 "위치를 읽지 못했어요" 정도로 처리하면 됩니다.
+- 위치는 **위반 장소 참고값**입니다. 신고 화면에서 사용자가 확인·수정할 수 있게 해 주세요.
+- 원본 값(번호판 신뢰도·판독 근거, GPS 판독 근거 등)은 상세의 `raw.details`(`plate_evidence`, `gps`, `address`)에 있습니다. 앱에서는 안 써도 됩니다.
 
 ## 5. 클립 재생
 
