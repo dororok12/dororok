@@ -179,8 +179,11 @@ loaders.users = () => run(async () => {
   body.innerHTML = table(
     ["ID", "이름", "이메일", "역할", "가입 방식", "영상", "사건", "가입일", ""],
     page.items.map((u) => [
-      esc(u.user_id), esc(u.name), esc(u.email || "-"), u.role === "admin" ? "<b>관리자</b>" : "일반",
-      esc(u.login_type), esc(u.video_count), esc(u.event_count), esc(fmtServerTime(u.created_at)),
+      esc(u.user_id),
+      `<button class="link" data-act="uploads" data-id="${u.user_id}" title="올린 영상 목록 펼치기">${esc(u.name)}</button>`,
+      esc(u.email || "-"), u.role === "admin" ? "<b>관리자</b>" : "일반", esc(u.login_type),
+      `<button data-act="uploads" data-id="${u.user_id}" title="올린 영상 목록 펼치기">▸ ${esc(u.video_count)}개</button>`,
+      esc(u.event_count), esc(fmtServerTime(u.created_at)),
       `<button data-act="detail" data-id="${u.user_id}">상세</button> ` +
       (u.user_id === me.user_id ? "<span class='small'>(나)</span>" :
         `<button data-act="role" data-id="${u.user_id}" data-role="${u.role === "admin" ? "user" : "admin"}">` +
@@ -196,7 +199,9 @@ $("#users-body").addEventListener("click", (e) => run(async () => {
   const b = e.target.closest("button[data-act]");
   if (!b) return;
   const id = b.dataset.id;
-  if (b.dataset.act === "detail") {
+  if (b.dataset.act === "uploads") {
+    toggleUploads(b.closest("tr"), id);
+  } else if (b.dataset.act === "detail") {
     const u = await api("GET", `/admin/users/${id}`);
     $("#user-detail").innerHTML =
       `<h3>회원 상세 #${esc(u.user_id)}</h3>` +
@@ -221,6 +226,48 @@ $("#users-body").addEventListener("click", (e) => run(async () => {
     loaders.users();
   }
 }));
+
+// 회원 줄 아래에 그 회원이 올린 영상 목록을 펼친다 (0.9.3). 다시 누르면 접힌다.
+function toggleUploads(tr, userId) {
+  const next = tr.nextElementSibling;
+  const open = next && next.classList.contains("uploads-row") && next.dataset.user === String(userId);
+  tr.querySelectorAll('button[data-act="uploads"]:not(.link)').forEach((btn) => {
+    btn.textContent = btn.textContent.replace(open ? "▾" : "▸", open ? "▸" : "▾");
+  });
+  if (open) { next.remove(); return; }
+  const row = document.createElement("tr");
+  row.className = "uploads-row";
+  row.dataset.user = userId;
+  row.innerHTML = `<td colspan="${tr.children.length}"><span class="hint">불러오는 중…</span></td>`;
+  tr.after(row);
+  loadUploads(row.firstElementChild, userId, 0);
+}
+
+async function loadUploads(cell, userId, offset) {
+  try {
+    const d = await api("GET", `/admin/users/${userId}/uploads${qs({ limit: PAGE, offset })}`);
+    const statusText = Object.entries(d.videos_by_status)
+      .map(([k, n]) => `${esc(VIDEO_STATUS_LABELS[k] || k)} ${esc(n)}`).join(" · ");
+    const types = d.events_by_type.length
+      ? d.events_by_type.map((t) => `<span class="chip">${esc(t.type_label)} <b>${esc(t.count)}</b></span>`).join(" ")
+      : "<span class='small'>사건 없음</span>";
+    cell.innerHTML =
+      `<p><b>올린 영상 ${esc(d.video_count)}개</b> · 사건 ${esc(d.event_count)}건` +
+      (statusText ? ` <span class="small">(${statusText})</span>` : "") + "</p>" +
+      `<p>위반 종류별 사건 수: ${types}</p>` +
+      table(["영상 이름", "업로드 시각 (KST)", "분석 상태", "사건 수"], d.items.map((v) => [
+        esc(v.name) + (v.name !== v.id ? `<br><span class="small">${esc(v.id)}</span>` : ""),
+        esc(fmtServerTime(v.created_at)),
+        esc(v.status_label) + (v.status === "failed" && v.error ? `<br><span class="danger small">${esc(v.error)}</span>` : ""),
+        esc(v.event_count),
+      ]));
+    if (d.total > PAGE) cell.appendChild(pager(d.total, offset, (o) => loadUploads(cell, userId, o)));
+  } catch (err) {
+    cell.innerHTML = `<span class="danger">${esc(err.message)}</span>`;
+  }
+}
+
+const VIDEO_STATUS_LABELS = { uploaded: "업로드됨", queued: "분석 대기", processing: "분석 중", done: "완료", failed: "실패", cancelled: "취소" };
 
 $("#user-detail").addEventListener("click", (e) => {
   const g = e.target.dataset.goto;

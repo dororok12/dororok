@@ -16,3 +16,6 @@ th { background: #f2f2f2; }
 #player { border: 1px solid #ccc; padding: 8px; margin: 8px 0; max-width: 720px; }
 #player video { width: 100%; background: #000; }
 #user-detail:not(:empty) { border: 1px solid #ccc; padding: 8px; margin-bottom: 8px; }
+button.link { background: none; border: none; padding: 0; color: #06c; text-decoration: underline; cursor: pointer; font: inherit; }
+tr.uploads-row > td { background: #fafafa; padding: 8px 12px; }
+.chip { display: inline-block; border: 1px solid #ccc; border-radius: 10px; padding: 1px 8px; margin: 2px 2px 2px 0; background: #fff; }

@@ -20,7 +20,7 @@ from app.models.user import Role
 from app.routers.auth import _user_out
 from app.routers.videos import _event_out, _video_out
 from app.schemas.auth import UserOut
-from app.schemas.video import EventPage, VideoOut
+from app.schemas.video import TYPE_LABELS, EventPage, VideoOut
 from app.services import analysis_service, auth_service, progress_service, video_service
 from app.services.auth_service import AuthError
 
@@ -114,6 +114,79 @@ def list_users(q: str | None = Query(None, description="이름·이메일 검색
     total = query.count()
     rows = query.order_by(User.id.desc()).offset(offset).limit(limit).all()
     return UserPage(total=total, items=[_admin_user_out(db, u) for u in rows])
+
+
+# ---------- 회원별 업로드 목록 (0.9.3) ----------
+
+# 영상 status → 화면용 한국어. 대기 취소는 처리 중에만 잠깐 failed + error="cancelled"로 남고 곧 행이 지워진다.
+VIDEO_STATUS_LABELS = {"uploaded": "업로드됨", "queued": "분석 대기", "processing": "분석 중",
+                       "done": "완료", "failed": "실패", "cancelled": "취소"}
+
+
+def _video_status(v: Video) -> str:
+    return "cancelled" if v.status == "failed" and v.error == analysis_service.CANCELLING else v.status
+
+
+class UserUploadItem(BaseModel):
+    id: str = Field(description="영상 ID (UUID)")
+    name: str = Field(description="화면 표시용 영상 이름 = 올린 파일명. 파일명이 비어 있으면 영상 ID",
+                      examples=["OWD_20261125_124116_F.mp4"])
+    original_filename: str | None = Field(None, description="올린 파일명 (DB 값 그대로)")
+    external_id: str | None = Field(None, description="팀 공통 영상 ID (없으면 null)")
+    created_at: datetime = Field(description="업로드 시각. 다른 서버 시각처럼 시간대 표시 없는 UTC (한국 시간 = +9시간)")
+    status: str = Field(description="uploaded / queued / processing / done / failed / cancelled",
+                        examples=["done"])
+    status_label: str = Field(description="화면 표시용 분석 상태", examples=["완료"])
+    error: str | None = Field(None, description="실패 사유 코드 (failed일 때)")
+    event_count: int = Field(description="이 영상의 사건 수")
+
+
+class TypeCount(BaseModel):
+    type: str = Field(examples=["RED_LIGHT"])
+    type_label: str = Field(examples=["신호위반"])
+    count: int
+
+
+class UserUploadsOut(BaseModel):
+    user_id: int
+    video_count: int = Field(description="이 회원의 지금 남아 있는 영상 수")
+    event_count: int = Field(description="이 회원 영상의 사건 수 합계")
+    videos_by_status: dict[str, int] = Field(description="분석 상태별 영상 수 (status 값 → 개수)")
+    events_by_type: list[TypeCount] = Field(description="위반 종류별 사건 수 (많은 순)")
+    total: int = Field(description="items 전체 개수 (= video_count)")
+    items: list[UserUploadItem] = Field(description="올린 영상 목록 (최근에 올린 순)")
+
+
+@router.get("/users/{user_id}/uploads", response_model=UserUploadsOut,
+            summary="회원별 업로드 영상 목록 + 위반 종류별 사건 수")
+def user_uploads(user_id: int, limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
+                 db: Session = Depends(get_db), _: User = Depends(get_admin_user)):
+    """관리자 웹 회원 목록에서 회원을 눌렀을 때 펼치는 목록. 기존 데이터만 읽고 아무것도 바꾸지 않는다."""
+    _user_or_404(db, user_id)
+    mine = db.query(Video).filter(Video.user_id == user_id)
+    total = mine.count()
+    rows = mine.order_by(Video.created_at.desc(), Video.id).offset(offset).limit(limit).all()
+    per_video = dict(db.query(Event.video_id, func.count(Event.id))
+                     .filter(Event.video_id.in_([v.id for v in rows])).group_by(Event.video_id).all()) if rows else {}
+    by_status: dict[str, int] = {}
+    for st, err, n in (db.query(Video.status, Video.error, func.count(Video.id)).filter(Video.user_id == user_id)
+                       .group_by(Video.status, Video.error).all()):
+        key = "cancelled" if st == "failed" and err == analysis_service.CANCELLING else st
+        by_status[key] = by_status.get(key, 0) + n
+    by_type = (db.query(Event.type, func.count(Event.id)).join(Video).filter(Video.user_id == user_id)
+               .group_by(Event.type).all())
+    by_type = sorted(by_type, key=lambda t: (-t[1], t[0]))
+    items = []
+    for v in rows:
+        st = _video_status(v)
+        items.append(UserUploadItem(
+            id=v.id, name=(v.original_filename or "").strip() or v.id, original_filename=v.original_filename,
+            external_id=v.external_id, created_at=v.created_at, status=st,
+            status_label=VIDEO_STATUS_LABELS.get(st, st), error=v.error, event_count=per_video.get(v.id, 0)))
+    return UserUploadsOut(
+        user_id=user_id, video_count=total, event_count=sum(n for _, n in by_type), videos_by_status=by_status,
+        events_by_type=[TypeCount(type=t, type_label=TYPE_LABELS.get(t, t), count=n) for t, n in by_type],
+        total=total, items=items)
 
 
 @router.get("/users/{user_id}", response_model=AdminUserOut, summary="회원 상세")

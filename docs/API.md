@@ -1,7 +1,9 @@
-# 백엔드 API 안내 (앱 연동용) · 0.9.2
+# 백엔드 API 안내 (앱 연동용) · 0.9.3
 
 서버를 띄운 뒤 **http://<서버주소>:8000/docs** 에서 모든 API를 직접 눌러볼 수 있습니다.
 모든 주소 앞에 `/api/v1`이 붙습니다.
+
+> ## 🗂️ 0.9.3: 관리자 API에 회원별 업로드 목록 `GET /admin/users/{id}/uploads` 추가 → 아래 "7" (앱·AI가 쓰는 API는 바뀐 점 없음)
 
 > ## 🚗 0.9.2: 사건 응답에 **번호판 `plate_text`**·**촬영 위치 `location`** 추가 → 아래 "4-2"
 >
@@ -685,7 +687,7 @@ GPU 워커 v3.4 이상이 분석한 사건에만 값이 있습니다. 예전에 
 - **클립**: 만든 뒤 3일 지나면 사건째 지웁니다. 원본도 없고 사건도 남지 않은 영상은 `GET /videos`에서도 사라집니다.
 - **업로드 수**: 한 회원이 올리는 중(조각 업로드) + 분석 대기·분석 중인 영상이 60개(`MAX_ACTIVE_UPLOADS`)면 `POST /uploads`·`POST /videos`가 `429` `"한 번에 60개까지 올릴 수 있어요. ..."`. 앞 영상들의 분석이 끝나면 다시 올릴 수 있습니다.
 
-## 7. 관리자 웹 · 관리자 API 🆕 0.7.0 · 0.8.0
+## 7. 관리자 웹 · 관리자 API 🆕 0.7.0 · 0.8.0 · 0.9.3
 
 `role=admin` 회원만 쓸 수 있습니다 (일반 회원 `403`). 처음 관리자는 서버 `.env`의 `ADMIN_EMAILS`에 이메일을 적고 서버를 다시 켜거나 그 회원이 다시 로그인하면 됩니다. 로그인은 일반 `/auth/login`을 그대로 쓰고, `user.role`이 `admin`인지 확인하면 됩니다.
 
@@ -694,7 +696,7 @@ GPU 워커 v3.4 이상이 분석한 사건에만 값이 있습니다. 예전에 
 - 주소: **`http://<서버>:8000/admin/`** (`/admin` 으로 들어와도 `/admin/`으로 이동). 로컬은 `http://localhost:8000/admin/`
 - 파일: `backend/admin/` (`index.html`, `admin.js`, `admin.css`). 빌드 없음, git에 포함. 서버에서 `git pull`만 하면 바로 바뀝니다 (`Cache-Control: no-cache`)
 - 로그인: 이메일·비밀번호로 `/auth/login` → 토큰은 브라우저 `sessionStorage`(탭을 닫으면 로그아웃). 관리자가 아니면 "관리자 계정이 아니에요" 안내 후 들어가지 않음. 카카오로만 가입한 계정은 여기서 로그인할 수 없습니다
-- 화면: 대시보드 / 회원(검색·상세·관리자 지정·해제·강제 탈퇴) / 영상(상태·회원 필터, 강제 삭제) / 사건(유형·판정·클립 상태·회원 필터, 클립 재생) / 분석 대기열(대기·분석 중·실패 목록, GPU 워커 접속, 대기 영상 모두 취소)
+- 화면: 대시보드 / 회원(검색·상세·관리자 지정·해제·강제 탈퇴, 🆕 0.9.3 이름이나 영상 개수 `▸`를 누르면 그 회원이 올린 영상 목록과 위반 종류별 사건 수가 펼쳐짐) / 영상(상태·회원 필터, 강제 삭제) / 사건(유형·판정·클립 상태·회원 필터, 클립 재생) / 분석 대기열(대기·분석 중·실패 목록, GPU 워커 접속, 대기 영상 모두 취소)
 - 지우는 버튼(강제 탈퇴, 영상 삭제, 대기 영상 모두 취소)은 모두 확인창을 거칩니다
 
 ### API
@@ -704,6 +706,7 @@ GPU 워커 v3.4 이상이 분석한 사건에만 값이 있습니다. 예전에 
 | `GET /admin/stats` | 회원 수, 관리자 수, 영상 상태별·사건 유형별·클립 상태별 개수, 원본이 남은 영상 수, 저장 공간(`uploads`/`clips` 바이트) |
 | `GET /admin/users` | 회원 목록 `?q=이름·이메일 검색&role=admin&limit&offset` → `{total, items}` (각 회원의 `video_count`, `event_count` 포함) |
 | `GET /admin/users/{id}` | 회원 상세 |
+| `GET /admin/users/{id}/uploads` 🆕 0.9.3 | 그 회원이 올린 영상 목록(최근 순) + 상태별 영상 수 + 위반 종류별 사건 수 `?limit=50&offset=0` → 아래 응답 |
 | `PATCH /admin/users/{id}` | `{role: "user"|"admin"}` 역할 바꾸기. 자기 관리자 권한은 못 뺌(`400`) |
 | `DELETE /admin/users/{id}` | 강제 탈퇴 (영상·클립 전부 삭제). 분석 중이면 `409` |
 | `GET /admin/videos` | 전체 영상 `?status=&user_id=&limit&offset` (각 영상에 `user_id`, `user_email`) |
@@ -711,6 +714,45 @@ GPU 워커 v3.4 이상이 분석한 사건에만 값이 있습니다. 예전에 
 | `GET /admin/events` | 전체 사건 `?type=&status=SUSPECTED&clip_status=&user_id=&limit&offset`. `clip_url`로 바로 재생. 관리자 토큰으로 `/events/{id}/clip`, `/events/{id}`도 열 수 있음 |
 | `GET /admin/queue` 🆕 0.8.0 | 분석 대기열 `?limit=100` (목록마다 최대 개수) → 아래 응답 |
 | `POST /admin/queue/cancel-queued` 🆕 0.8.0 | 분석 대기(`queued`) 영상 **모두** 취소 → 아래 응답 |
+
+#### `GET /admin/users/{id}/uploads` 응답 (`200`) 🆕 0.9.3
+
+관리자 웹 회원 목록에서 회원을 눌렀을 때 펼치는 목록입니다. 기존 DB 데이터만 읽습니다 (스키마 변경 없음, 로그인 기록은 남기지 않음). 없는 회원이면 `404`, 일반 회원이면 `403`.
+
+```json
+{
+  "user_id": 7,
+  "video_count": 3,
+  "event_count": 5,
+  "videos_by_status": {"done": 2, "failed": 1},
+  "events_by_type": [
+    {"type": "RED_LIGHT", "type_label": "신호위반", "count": 3},
+    {"type": "BUS_LANE", "type_label": "버스전용차로 통행", "count": 2}
+  ],
+  "total": 3,
+  "items": [
+    {
+      "id": "3f2a9c0e-1b7d-4c55-9a8e-0d6f2b1c9e44",
+      "name": "OWD_20261125_124116_F.mp4",
+      "original_filename": "OWD_20261125_124116_F.mp4",
+      "external_id": null,
+      "created_at": "2026-12-08T03:15:20",
+      "status": "done",
+      "status_label": "완료",
+      "error": null,
+      "event_count": 3
+    }
+  ]
+}
+```
+
+- `items`: 최근에 올린 순, `limit`개까지 (`total`은 전체 개수 = `video_count`)
+- `name`: 화면에 쓰는 영상 이름 = 올린 파일명. 파일명이 비어 있으면 영상 ID
+- `created_at`: 업로드 시각. 다른 서버 시각처럼 **시간대 표시 없는 UTC**라 한국 시간은 +9시간 (관리자 웹은 한국 시간으로 바꿔 보여 줌)
+- `status` → `status_label`: `uploaded` 업로드됨 / `queued` 분석 대기 / `processing` 분석 중 / `done` 완료 / `failed` 실패 / `cancelled` 취소. 대기 취소한 영상은 곧바로 행이 지워지므로 `cancelled`는 취소 처리 중 아주 잠깐만 보입니다
+- `error`: `failed`일 때 실패 사유 코드
+- `event_count`: 그 영상의 사건 수. `events_by_type`은 그 회원의 모든 영상을 합친 위반 종류별 사건 수 (많은 순, 라벨은 "4-1" 표와 같음)
+- 지운 영상·탈퇴한 회원의 기록은 남지 않으므로 "지금 남아 있는" 영상만 셉니다
 
 #### `GET /admin/queue` 응답 (`200`)
 

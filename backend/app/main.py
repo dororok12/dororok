@@ -83,7 +83,7 @@ class UploadSizeLimit:
 
 app = FastAPI(
     title="블랙박스 교통법규 신고 도우미 API",
-    version="0.9.2",
+    version="0.9.3",
     lifespan=lifespan,
 )
 

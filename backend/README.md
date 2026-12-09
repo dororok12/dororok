@@ -86,6 +86,7 @@ storage/         (git 제외)
    예전 `storage/videos`, `storage/clips` 폴더도 지워도 됩니다.
    **0.5.0(로그인 도입)에서 올라온 경우**: 개발용 DB는 위처럼 지우고 다시 띄우는 게 가장 쉽습니다. 지우기 싫으면 서버를 한 번 켠 뒤 `migrations/001_add_user_id.sql`을 실행합니다. `.env`에 `JWT_SECRET`(32자 이상, `.env.example` 참고)을 꼭 넣어야 서버가 켜집니다.
    **0.5.x에서 올라온 경우(0.6.0, 앞뒤 영상 이어 자르기)**: 마찬가지로 DB를 지우거나, `migrations/002_linked_clips.sql`을 실행합니다.
+   **0.9.2에서 올라온 경우(0.9.3, 관리자 웹 회원별 업로드 목록)**: DB·`.env` 변경 없음. 코드만 바꾸고 서버를 다시 켜면 됩니다. 관리자 웹 회원 탭에서 이름이나 영상 개수를 누르면 그 회원이 올린 영상 목록(이름·업로드 시각·분석 상태·사건 수)과 위반 종류별 사건 수가 펼쳐집니다 (`GET /admin/users/{id}/uploads`, docs/API.md "7"). 앱·AI가 쓰는 API는 그대로입니다.
    **0.9.1에서 올라온 경우(0.9.2, 사건 응답에 번호판·촬영 위치)**: DB·`.env` 변경 없음. 코드만 바꾸고 서버를 다시 켜면 됩니다. GPU 워커 v3.4가 사건 `details`에 넣은 `plate_text`·`gps`·`address`를 응답할 때 `raw`에서 꺼내 `plate_text`, `plate_status`, `location`으로 보여 줍니다 (docs/API.md "4-2"). 관리자 웹 사건 탭에 "번호판 · 촬영 위치" 열이 생깁니다.
    **0.9.0에서 올라온 경우(0.9.1, 분석 진행률)**: DB·`.env` 변경 없음. 코드만 바꾸고 서버를 다시 켜면 됩니다. 진행률은 GPU 큐 파일(`storage/gpu_queue.db`)에 새 테이블 `gpu_progress`로 저장되고 서버가 켜질 때 자동으로 만들어집니다. 워커 V3.4 이상이 `POST /gpu/jobs/{job_id}/progress`를 보내면 영상 응답에 `progress`가 나옵니다 (docs/API.md "2-1", "12").
    **0.8.x에서 올라온 경우(0.9.0, AI 통합본 위반 후보 7종)**: `.env` 변경 없음. 코드만 바꾸고 서버를 다시 켜면 됩니다. 방향지시등 관측 기능(0.7.1)은 없앴습니다. 예전 DB에 남은 테이블 2개는 `migrations/005_drop_turn_signal_observations.sql`로 지웁니다 (안 지워도 서버는 동작함). 새 `type`·라벨 표는 docs/API.md "4-1", 워커 결과 형식은 "11".
