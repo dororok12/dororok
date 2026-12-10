@@ -64,6 +64,9 @@ def _run_ffmpeg(cmd: list[str]) -> None:
         raise MediaError(f"ffmpeg 실행 실패: {e}") from e
 
 
+MAX_CLIP_WIDTH = 1920
+
+
 def cut_clip(src: Path, dst: Path, start: float, end: float, *, size: tuple[int, int] | None = None,
              audio: bool = True) -> None:
     """[start, end] 구간을 mp4(H.264/AAC)로 저장.
@@ -75,9 +78,13 @@ def cut_clip(src: Path, dst: Path, start: float, end: float, *, size: tuple[int,
     dst.parent.mkdir(parents=True, exist_ok=True)
     cmd = [settings.ffmpeg_path, "-nostdin", "-y", "-v", "error",
            "-ss", f"{start:.3f}", "-i", str(src), "-t", f"{end - start:.3f}"]
-    if size:
-        cmd += ["-vf", f"scale={size[0]}:{size[1]}"]
-    cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p"]
+    # 휴대폰에서도 바로 재생되게 가로 최대 1920(1080p), H.264 High@4.1, 최대 8Mbps로 맞춘다.
+    # (1440p 원본을 그대로 두면 High@5.0·약 20Mbps·1분에 140MB가 되어 휴대폰에서 재생이 멈췄다)
+    vf = [f"scale={size[0]}:{size[1]}"] if size else []
+    vf.append(f"scale='min(iw,{MAX_CLIP_WIDTH})':-2")
+    cmd += ["-vf", ",".join(vf)]
+    cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-maxrate", "8M", "-bufsize", "16M",
+            "-profile:v", "high", "-level:v", "4.1", "-pix_fmt", "yuv420p"]
     cmd += ["-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2"] if audio else ["-an"]
     cmd += ["-movflags", "+faststart", str(dst)]
     _run_ffmpeg(cmd)
