@@ -140,3 +140,21 @@ def test_delete_own_video(client, done_video):
     headers, _, vid, _ = done_video
     assert client.delete(f"{API}/videos/{vid}", headers=headers).status_code == 204
     assert client.get(f"{API}/videos/{vid}", headers=headers).status_code == 404
+
+
+def test_clip_range_sends_whole_requested_part_and_frees_db(client, done_video):
+    """휴대폰 재생기처럼 큰 Range·여러 번 요청해도 끝까지 오고, 요청마다 DB 연결을 붙잡지 않는다."""
+    from app.db import engine
+    _, _, _, events = done_video
+    eid, url = events[0]["id"], events[0]["clip_url"]
+    path, sig = f"{API}/events/{eid}/clip", url.split("?sig=")[1]
+    full = client.get(path, params={"sig": sig}).content
+    size = len(full)
+    assert size > 2048
+    r = client.get(path, params={"sig": sig}, headers={"Range": "bytes=1024-"})
+    assert r.status_code == 206
+    assert r.headers["content-range"] == f"bytes 1024-{size - 1}/{size}"
+    assert int(r.headers["content-length"]) == size - 1024 and r.content == full[1024:]
+    for _ in range(30):  # 연결 풀(기본 15)보다 많이
+        assert client.get(path, params={"sig": sig}, headers={"Range": "bytes=0-"}).status_code == 206
+    assert engine.pool.checkedout() == 0

@@ -285,5 +285,10 @@ def get_clip(event_id: int, sig: str | None = Query(None, description="clip_url�
         raise HTTPException(401, "클립 주소가 만료됐거나 올바르지 않아요. 사건 목록을 다시 불러와 주세요.")
     if ev is None or ev.clip_status != ClipStatus.DONE or not ev.clip_path or not Path(ev.clip_path).exists():
         raise HTTPException(404, "클립이 아직 없거나 생성에 실패함")
-    return FileResponse(ev.clip_path, media_type="video/mp4", filename=f"dororok_event_{ev.id}.mp4",
-                        content_disposition_type="attachment" if download else "inline")
+    clip_path, name = ev.clip_path, f"dororok_event_{ev.id}.mp4"
+    # 파일을 보내는 동안 DB 연결을 붙잡지 않게 먼저 돌려준다. 휴대폰 재생기는 연결을 열어 둔 채 읽기를 멈추곤 해서,
+    # 붙잡고 있으면 연결 풀(15개)이 바닥나 다른 요청까지 멈추고 서버 재시작도 걸린다.
+    db.close()
+    return FileResponse(clip_path, media_type="video/mp4", filename=name,
+                        content_disposition_type="attachment" if download else "inline",
+                        headers={"Cache-Control": "private, max-age=3600"})
