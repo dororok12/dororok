@@ -98,6 +98,16 @@ def test_invalid_candidates_rejected(index, changes):
     _rejected(_mutate(index, **changes))
 
 
+def test_white_crossing_hatch_reason_accepted():
+    # GPU 워커 V3.4.8: 백색 실선 후보가 빗금 영역으로 들어가면 region_source=white_crossing_hatch_heuristic
+    # -> 안전지대 후보, reason=hatch_pattern_at_white_crossing
+    r = _mutate(7, reason="hatch_pattern_at_white_crossing")
+    assert _check(r)
+    assert "hatch_pattern_at_white_crossing" in REASON_LABELS
+    _rejected(_mutate(7, reason="hatch_pattern_at_blue_crossing"))   # 목록에 없는 사유는 여전히 거절
+    _rejected(_mutate(1, reason="hatch_pattern_at_white_crossing"))  # 백색 실선 후보의 사유로는 안 됨
+
+
 def test_suspected_status_also_accepted():
     assert _check(_mutate(1, status="SUSPECTED"))
     assert {e["status"] for e in EXAMPLE["events"]} == {"REVIEW_REQUIRED", "SUSPECTED"}

@@ -31,6 +31,7 @@ REASON_LABELS = {
     "crossed_solid_yellow_line": "차량이 황색 실선을 넘은 것으로 보임 (중앙선인지는 미확정)",
     "inside_safety_zone_region": "차량이 안전지대(빗금) 영역 안에서 관측됨",
     "hatch_pattern_at_yellow_crossing": "황색 실선을 넘은 자리 주변에 안전지대 빗금 무늬가 반복해서 보임",
+    "hatch_pattern_at_white_crossing": "백색 실선을 넘은 자리 주변에 빗금 무늬가 반복해서 보임 (진출로 분기점 등, 안전지대인지는 미확정)",
     "inside_bus_lane_region": "차량이 버스전용차로 영역 안에서 관측됨 (운영 시간·허용 차량 미확인)",
     "beside_blue_lane_boundary": "청색 차선 옆 차로에서 관측됨 (버스전용차로인지·운영 시간 미확인)",
     "crossed_solid_blue_line": "차량이 청색 실선을 넘은 것으로 보임",

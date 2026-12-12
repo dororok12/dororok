@@ -587,6 +587,7 @@ AI 분석에 걸린 전체 시간은 영상 응답(1·2번)의 `analysis_ms`에 
 | `SOLID_LINE_LANE_CHANGE` | `crossed_solid_white_line` | 차량이 백색 실선을 넘어 차로를 바꾼 것으로 보임 |
 | `YELLOW_LINE_CROSSING` | `crossed_solid_yellow_line` | 차량이 황색 실선을 넘은 것으로 보임 (중앙선인지는 미확정) |
 | `SAFETY_ZONE` | `hatch_pattern_at_yellow_crossing` | 황색 실선을 넘은 자리 주변에 안전지대 빗금 무늬가 반복해서 보임 |
+| `SAFETY_ZONE` | `hatch_pattern_at_white_crossing` | 백색 실선을 넘은 자리 주변에 빗금 무늬가 반복해서 보임 (진출로 분기점 등, 안전지대인지는 미확정) |
 | `SAFETY_ZONE` | `inside_safety_zone_region` | 차량이 안전지대(빗금) 영역 안에서 관측됨 |
 | `BUS_LANE` | `beside_blue_lane_boundary` | 청색 차선 옆 차로에서 관측됨 (버스전용차로인지·운영 시간 미확인) |
 | `BUS_LANE` | `inside_bus_lane_region` | 차량이 버스전용차로 영역 안에서 관측됨 (운영 시간·허용 차량 미확인) |
@@ -832,8 +833,8 @@ DB 테이블 `turn_signal_observations`·`turn_signal_failures`도 없앴습니�
 | `NO_TURN_SIGNAL_CANDIDATE` | `no_turn_signal_candidate` | `NO_TURN_SIGNAL` | `turn_signal_inactive_during_lane_change` |
 | `SOLID_LINE_CROSSING_CANDIDATE` | `solid_line_candidate` | `SOLID_LINE_LANE_CHANGE` | `crossed_solid_white_line` |
 | `YELLOW_LINE_CROSSING_SUSPECT` (재분류 전 `CENTER_LINE_CROSSING_SUSPECT`도 허용) | `yellow_line_candidate` | `YELLOW_LINE_CROSSING` | `crossed_solid_yellow_line` |
-| `SAFETY_ZONE_INTRUSION_SUSPECT` | `safety_zone_candidate` | `SAFETY_ZONE` | `region_source`가 `yellow_crossing_hatch_heuristic`이면 `hatch_pattern_at_yellow_crossing`, 그 밖(분할 영역)은 `inside_safety_zone_region` |
-| `BUS_LANE_OCCUPANCY_SUSPECT` | `bus_lane_candidate` | `BUS_LANE` | `region_source`가 `blue_right_corridor_heuristic`이면 `beside_blue_lane_boundary`, 그 밖(분할 영역)은 `inside_bus_lane_region` |
+| `SAFETY_ZONE_INTRUSION_SUSPECT` | `safety_zone_candidate` | `SAFETY_ZONE` | `region_source`가 `yellow_crossing_hatch_heuristic`이면 `hatch_pattern_at_yellow_crossing`, `white_crossing_hatch_heuristic`이면 `hatch_pattern_at_white_crossing` (V3.4.8, 백색 실선 후보가 빗금으로 들어간 경우), 그 밖(분할 영역)은 `inside_safety_zone_region` |
+| `BUS_LANE_OCCUPANCY_SUSPECT` | `bus_lane_candidate` | `BUS_LANE` | `region_source`가 `blue_right_corridor_heuristic` 또는 `leftmost_lane_left_of_blue_heuristic`(V3.4.8)이면 `beside_blue_lane_boundary`, 그 밖(분할 영역)은 `inside_bus_lane_region` |
 | `BLUE_LINE_CROSSING_REVIEW` | `blue_line_candidate` | `BLUE_LINE_CROSSING` | `crossed_solid_blue_line` |
 | `TAIL_LIGHT_OFF_SUSPECT` | `tail_light_candidate` | `TAIL_LIGHT_OFF` | `no_red_tail_lamp_light_at_night` |
 | `LANE_CHANGE_CANDIDATE` (점선 차로 변경) | **보내지 않음** | - | 위반 후보가 아님 (방향지시등 판정 재료일 뿐) |
